@@ -383,11 +383,59 @@ export async function startLocalGateway(opts: GatewayOptions): Promise<RunningGa
         return;
       }
 
+      if (method === 'POST' && url.pathname === '/api/v1/sessions/preflight') {
+        const body = await readJsonBody(req);
+        const settings = service.getSettings();
+        const provider = (body.provider as SpeechProviderId) ?? settings.provider;
+        const isCloud = provider === 'groq' || provider === 'deepgram' || provider === 'openai';
+        const clientOffline = Boolean(body.clientOffline ?? false);
+
+        if (isCloud && clientOffline) {
+          sendJson(res, 200, {
+            ok: false,
+            code: 'OFFLINE_CLOUD_PROVIDER',
+            message: `Offline while using ${provider.toUpperCase()}. Switch to Local Engine to dictate offline.`
+          });
+          return;
+        }
+        if (isCloud && !opts.getProviderApiKey?.(provider)) {
+          sendJson(res, 200, {
+            ok: false,
+            code: 'MISSING_API_KEY',
+            message: `No ${provider.toUpperCase()} API key configured. Add your BYO key in Settings or switch to Local Engine.`
+          });
+          return;
+        }
+        if (isCloud) {
+          const summary = service.usage.getSummary(service.profileId, settings.softCapMinutes);
+          if (summary.budgetReached) {
+            sendJson(res, 200, {
+              ok: false,
+              code: 'BUDGET_LIMIT_REACHED',
+              message: `Voluntary BYO soft cap (${summary.softCapMinutes} min/week) reached. Raise cap in Settings or switch to Local Engine.`
+            });
+            return;
+          }
+        }
+        sendJson(res, 200, { ok: true, provider });
+        return;
+      }
+
       if (method === 'POST' && url.pathname === '/api/v1/sessions/transcribe') {
         const started = Date.now();
         const body = await readJsonBody(req);
         const settings = service.getSettings();
         const provider = (body.provider as SpeechProviderId) ?? settings.provider;
+        const isCloud = provider === 'groq' || provider === 'deepgram' || provider === 'openai';
+        if (isCloud) {
+          const summary = service.usage.getSummary(service.profileId, settings.softCapMinutes);
+          if (summary.budgetReached) {
+            sendJson(res, 429, {
+              error: `BUDGET_LIMIT_REACHED: Voluntary BYO soft cap (${summary.softCapMinutes} min/week) reached.`
+            });
+            return;
+          }
+        }
         const mode = (body.mode as DictationMode) ?? settings.mode;
         const language = (body.language as DictationLanguage) ?? settings.language;
         const sessionId = String(body.sessionId ?? `ses_${crypto.randomBytes(6).toString('hex')}`);
