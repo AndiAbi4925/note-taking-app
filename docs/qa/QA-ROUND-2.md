@@ -151,3 +151,53 @@ Strict status labels per `QAtestingskill.md`: `Passed`, `Failed`, `Blocked`, `No
 | Not applicable | 0 |
 
 **Initial Round 2 Recommendation:** **Hold** (3 open High defects `DEF-201`, `DEF-202`, `DEF-203` fail Gate `G2 Blocking defects`). Proceed immediately to Phase 7 remediation under the `>= 5 commits` push-per-commit rule, re-package, and re-verify.
+
+---
+
+## 5. Phase 7 Fix Verification (`Verify` Mode) and Final Release Readiness Assessment
+
+All 5 Round 2 defects (`DEF-201`..`DEF-205`) were remediated across 5 separate pushed commits (`ac31262`, `9afe5d4`, `ccf8cf5`, `98ab448`, `52cf9b2`), followed by full macOS `.dmg`/`.zip` and Windows `.zip` repackaging and live `.app` smoke verification on candidate `52cf9b2`.
+
+### Fix Verification Table
+
+| Defect ID | Fix Commit(s) | Verified On Build | Original Scenario Result | Adjacent Regression Checks | Final Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `DEF-201` | `ccf8cf5`, `98ab448`, `52cf9b2` | `52cf9b2` (macOS arm64 + repacked `.app`) | Passed (`LiveMicRecorder` captures 16kHz PCM16 in RAM with RMS + disconnect handler; client runs preflight before mic start; DSP unit test verified) | Full 43/43 Vitest suite + live repacked `.app` smoke launch passed | Verified Closed |
+| `DEF-202` | `ac31262`, `52cf9b2` | `52cf9b2` (loopback HTTP integration) | Passed (`/api/v1/sessions/preflight` returns `OFFLINE_CLOUD_PROVIDER`, `MISSING_API_KEY`, `BUDGET_LIMIT_REACHED`; `/api/v1/sessions/transcribe` returns `429` when cap exceeded; `local` stays unlimited offline) | `gateway-and-privacy.test.ts` + `qa2-regressions.test.ts` passed | Verified Closed |
+| `DEF-203` | `98ab448`, `52cf9b2` | `52cf9b2` (macOS arm64 + unit/UI) | Passed (`App.tsx` captures `TargetSnapshot` at start and commit, blocks `SecureField` at preflight, revalidates via `revalidateTargetForInsertion`, calls `insertPlainText` when verified, and fails closed to `ResultRecoveryCard` on focus shift / Terminal / UIPI) | 500-iteration focus-switch replay suite (`0` wrong-field, `0` duplicate) still passing | Verified Closed |
+| `DEF-204` | `98ab448`, `52cf9b2` | `52cf9b2` (integration + UI) | Passed (blank `New Memo` stays in memory with `id: ''` until edited; blank POST returns `memo: null` and writes 0 `.md` files) | `storage-and-migrations.test.ts` 8/8 passed | Verified Closed |
+| `DEF-205` | `9afe5d4`, `98ab448`, `52cf9b2` | `52cf9b2` (integration + UI) | Passed (`GET/POST /api/v1/profiles` creates and lists isolated local profiles without accounts; wired in `SettingsView.tsx`) | Multi-profile storage isolation test still passing | Verified Closed |
+
+### Updated Status Counts (Candidate `52cf9b2`)
+
+| Status | Count | Notes |
+| :--- | :--- | :--- |
+| Passed | 15 | All 9 Vitest suites (`43/43` tests), `tsc` typecheck, live repacked macOS `.app` smoke launch (`NOME_SMOKE_READY`), bundled Swift helper execution, Windows x64 ZIP package inspection, and 0-em-dash/0-emoji repo scan |
+| Failed | 0 | Zero open defects |
+| Blocked | 3 | `T-016` (physical mic/human voice), `T-017` (live Groq/Deepgram/OpenAI API keys), `T-018` (live Windows 10/11 VM runtime & SmartScreen/UIPI/Narrator) |
+| Not run | 0 | All executable checks on this host completed |
+| Not applicable | 0 | None |
+
+### Open Defects by Severity (Post-Verification)
+
+| Severity | Open Count | Deferred Count | Defect IDs |
+| :--- | :--- | :--- | :--- |
+| Critical | 0 | 0 | None |
+| High | 0 | 0 | None |
+| Medium | 0 | 0 | None |
+| Low | 0 | 0 | None |
+
+### Final Release Gates
+
+| Gate | Criterion | Result | Evidence / Notes |
+| :--- | :--- | :--- | :--- |
+| G1 Critical journeys | All automated & locally executable P0 journeys pass on candidate build `52cf9b2` | **Pass** | `43/43` automated tests + live repacked macOS `.app` smoke launch + bundled Swift helper passed |
+| G2 Blocking defects | Zero open Critical or High defects | **Pass** | `DEF-201`..`DEF-205` all Verified Closed (`0` open) |
+| G3 Privacy and safety | Zero wrong-field paste (500 runs), zero critical-fact drops (`FX-01`..`FX-10`), zero canary leaks (`FX-08`), zero disk audio | **Pass** | Verified in `session-controller.test.ts`, `speech-and-fact-guard.test.ts`, `gateway-and-privacy.test.ts` |
+| G4 Platform & hardware coverage | Physical mic voice accuracy, live cloud BYO keys, and live Windows 10/11 VM runtime evidenced | **Insufficient** | `T-016`, `T-017`, `T-018` honestly marked `Blocked` due to host environment limits |
+
+### Final Recommendation
+
+**Recommendation:** **Insufficient evidence** for unconditional multi-platform GA sign-off (**Ready for local open-source macOS preview and user hardware verification**).
+
+**Rationale:** Zero defects remain open (`0` Critical, `0` High, `0` Medium, `0` Low), and every locally executable gate (`G1`, `G2`, `G3`) passed on candidate `52cf9b2` including the repacked `106 MB` macOS `.dmg`, live `.app` smoke launch, `43/43` tests, 500 focus-switch checks, and `114 MB` Windows x64 `.zip` package verification. Per `QAtestingskill.md`, Gate `G4` lacks executed evidence for physical human voice capture (`T-016`), live third-party BYO cloud APIs (`T-017`), and live Windows 10/11 VM execution (`T-018`); completing those three user-side hardware checks unlocks full GA sign-off.
