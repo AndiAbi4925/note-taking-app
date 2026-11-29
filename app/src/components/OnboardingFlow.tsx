@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, FolderOpen, Mic, ShieldCheck } from 'lucide-react';
 import type { AudioDeviceInfo, PermissionStatus } from '../../../shared/types';
 import { NOME_BRAND } from '../../../shared/brand';
+import { LiveMicRecorder, resolveSelectedMicId, rmsToDbfs } from '../lib/audioCapture';
 
 interface OnboardingFlowProps {
   workspaceRoot: string;
@@ -11,6 +12,7 @@ interface OnboardingFlowProps {
   shortcutLabel: string;
   onPickFolder: () => Promise<void>;
   onRefreshPermissions: () => Promise<void>;
+  onRequestPermission: (pane: 'microphone' | 'accessibility') => Promise<PermissionStatus>;
   onOpenSettings: (pane: 'microphone' | 'accessibility') => Promise<void>;
   onSelectMic: (id: string) => void;
   onPracticeDictate: (sample: string) => Promise<string>;
@@ -25,6 +27,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   shortcutLabel,
   onPickFolder,
   onRefreshPermissions,
+  onRequestPermission,
   onOpenSettings,
   onSelectMic,
   onPracticeDictate,
@@ -36,6 +39,71 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
   );
   const [practiceResult, setPracticeResult] = useState('');
   const [testingMic, setTestingMic] = useState(false);
+  const [liveRms, setLiveRms] = useState(0);
+  const [micTestError, setMicTestError] = useState<string | null>(null);
+  const micRecorderRef = useRef<LiveMicRecorder | null>(null);
+
+  const effectiveMicId = resolveSelectedMicId(selectedMicId, devices);
+
+  const stopMicTest = () => {
+    micRecorderRef.current?.cancel();
+    micRecorderRef.current = null;
+    setTestingMic(false);
+    setLiveRms(0);
+  };
+
+  useEffect(() => {
+    return () => {
+      micRecorderRef.current?.cancel();
+      micRecorderRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (step !== 2) {
+      stopMicTest();
+    }
+  }, [step]);
+
+  const toggleMicTest = async () => {
+    if (testingMic) {
+      stopMicTest();
+      return;
+    }
+    setMicTestError(null);
+    if (permissions.microphone !== 'granted') {
+      const updated = await onRequestPermission('microphone');
+      if (updated.microphone !== 'granted') {
+        setMicTestError(
+          'Microphone permission is not granted yet. Allow access in the macOS prompt or System Settings, then try again.'
+        );
+        return;
+      }
+    }
+    const chosen = devices.find((d) => d.id === effectiveMicId);
+    const recorder = new LiveMicRecorder();
+    try {
+      const started = await recorder.start({
+        deviceId: effectiveMicId,
+        deviceName: chosen?.name,
+        onRms: (rms) => setLiveRms(rms),
+        onDisconnected: () => {
+          stopMicTest();
+          setMicTestError('Selected microphone disconnected during test.');
+        }
+      });
+      if (!started) {
+        setMicTestError('Microphone capture is unavailable in this environment.');
+        return;
+      }
+      micRecorderRef.current = recorder;
+      setTestingMic(true);
+      await onRefreshPermissions();
+    } catch {
+      recorder.cancel();
+      setMicTestError('Could not open the selected microphone. Check macOS Privacy & Security -> Microphone.');
+    }
+  };
 
   const runPractice = async () => {
     const out = await onPracticeDictate(practiceInput);
@@ -143,18 +211,31 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
               {permissions.microphone !== 'granted' && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#FEF3C7] p-3 text-xs text-[#92400E]">
-                  <span>Enable Microphone for Nome in System Settings to record live voice.</span>
-                  <div className="flex gap-2">
+                  <span>
+                    {permissions.microphone === 'not_determined'
+                      ? 'Click Allow Microphone Access to trigger the macOS permission prompt and register Nome.'
+                      : 'Microphone access is denied. Enable Nome in macOS Privacy & Security -> Microphone.'}
+                  </span>
+                  <div className="flex flex-wrap gap-2">
                     <button
                       type="button"
-                      onClick={() => onOpenSettings('microphone')}
-                      className="rounded-full bg-black px-3 py-1.5 font-semibold text-white cursor-pointer"
+                      onClick={() => void onRequestPermission('microphone')}
+                      className="rounded-full bg-[#D4382D] px-3 py-1.5 font-semibold text-white cursor-pointer"
                     >
-                      Open System Settings
+                      {permissions.microphone === 'not_determined' ? 'Allow Microphone Access' : 'Open System Settings'}
                     </button>
+                    {permissions.microphone === 'not_determined' && (
+                      <button
+                        type="button"
+                        onClick={() => void onOpenSettings('microphone')}
+                        className="rounded-full bg-black px-3 py-1.5 font-semibold text-white cursor-pointer"
+                      >
+                        Open System Settings
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={onRefreshPermissions}
+                      onClick={() => void onRefreshPermissions()}
                       className="rounded-full border border-[#92400E] px-3 py-1.5 font-semibold cursor-pointer"
                     >
                       Refresh Status
@@ -169,13 +250,16 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 </label>
                 <select
                   id="onb-mic"
-                  value={selectedMicId}
-                  onChange={(e) => onSelectMic(e.target.value)}
+                  value={effectiveMicId}
+                  onChange={(e) => {
+                    stopMicTest();
+                    onSelectMic(e.target.value);
+                  }}
                   className="w-full min-h-[42px] rounded-xl border border-[#8A8A87] bg-white px-3 text-sm text-black"
                 >
                   {devices.map((d) => (
                     <option key={d.id} value={d.id}>
-                      {d.name} {d.isDefault ? '(System Default)' : ''}
+                      {d.name}
                     </option>
                   ))}
                 </select>
@@ -185,28 +269,40 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-xs text-[#666666]">Input Level:</span>
                   <div className="flex items-center gap-1 h-5">
-                    {[10, 16, 20, 14, 8].map((h, idx) => (
-                      <span
-                        key={idx}
-                        style={{ height: testingMic ? `${h}px` : '5px' }}
-                        className={`w-1 rounded-full transition-all ${
-                          testingMic ? 'bg-[#FF5347]' : 'bg-[#D9D9D9]'
-                        }`}
-                      />
-                    ))}
+                    {[0.6, 0.9, 1.0, 0.85, 0.55].map((weight, idx) => {
+                      const heightPx = testingMic
+                        ? Math.max(5, Math.min(20, Math.round(5 + liveRms * 120 * weight)))
+                        : 5;
+                      return (
+                        <span
+                          key={idx}
+                          style={{ height: `${heightPx}px` }}
+                          className={`w-1 rounded-full transition-all ${
+                            testingMic ? 'bg-[#FF5347]' : 'bg-[#D9D9D9]'
+                          }`}
+                        />
+                      );
+                    })}
                   </div>
                   <span className="font-mono text-xs text-[#1B7A42]">
-                    {testingMic ? '-18 dBFS (Normal)' : 'Idle'}
+                    {testingMic
+                      ? `${rmsToDbfs(liveRms)} dBFS (${liveRms > 0.015 ? 'Voice detected' : 'Listening'})`
+                      : 'Idle'}
                   </span>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setTestingMic((v) => !v)}
+                  onClick={() => void toggleMicTest()}
                   className="nome-btn-secondary text-xs cursor-pointer"
                 >
                   {testingMic ? 'Stop Test' : 'Test Level'}
                 </button>
               </div>
+              {micTestError && (
+                <div role="alert" className="rounded-lg bg-[#FEE2E2] px-3 py-2 text-xs font-semibold text-[#991B1B]">
+                  {micTestError}
+                </div>
+              )}
             </div>
 
             <div className="flex items-center justify-between">
@@ -246,17 +342,32 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <span className="rounded-full bg-[#F0EEFF] px-3 py-1 font-mono text-xs font-semibold text-[#5B45D9]">
+                <span
+                  className={`rounded-full px-3 py-1 font-mono text-xs font-semibold ${
+                    permissions.accessibility === 'granted'
+                      ? 'bg-[#E8F8EE] text-[#1B7A42]'
+                      : 'bg-[#F0EEFF] text-[#5B45D9]'
+                  }`}
+                >
                   {permissions.accessibility}
                 </span>
                 {permissions.platform === 'darwin' && permissions.accessibility !== 'granted' && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenSettings('accessibility')}
-                    className="nome-btn-secondary text-xs cursor-pointer"
-                  >
-                    Open Settings
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void onRequestPermission('accessibility')}
+                      className="nome-btn-secondary text-xs cursor-pointer"
+                    >
+                      Allow / Open Settings
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void onRefreshPermissions()}
+                      className="nome-btn-secondary text-xs cursor-pointer"
+                    >
+                      Refresh
+                    </button>
+                  </>
                 )}
               </div>
             </div>

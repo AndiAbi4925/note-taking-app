@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
 import path from 'node:path';
 import {
   getOsSettingsDeepLink,
@@ -7,6 +8,7 @@ import {
   sanitizePlainTextForInsertion
 } from '../../native/win-helper/platformBridge';
 import { revalidateTargetForInsertion } from '../../server/src/session/focusGuard';
+import { normalizeAudioDevices, resolveSelectedMicId, rmsToDbfs } from '../../app/src/lib/audioCapture';
 
 describe('Unit 5: Native macOS Swift Helper and Windows UIPI Bridge', () => {
   it('strips CR/LF and control bytes so Enter/submit is never synthesized during cross-app insertion (U13)', () => {
@@ -88,5 +90,32 @@ describe('Unit 5: Native macOS Swift Helper and Windows UIPI Bridge', () => {
     expect(getOsSettingsDeepLink('darwin', 'microphone')).toContain('Privacy_Microphone');
     expect(getOsSettingsDeepLink('darwin', 'accessibility')).toContain('Privacy_Accessibility');
     expect(getOsSettingsDeepLink('win32', 'microphone')).toBe('ms-settings:privacy-microphone');
+  });
+
+  it('normalizes audio devices with real System Default first and wires macOS TCC prompts in Electron main', () => {
+    const normalized = normalizeAudioDevices([
+      { id: 'continuity-mic', name: 'Continuity Microphone', isDefault: false },
+      { id: 'BuiltInMicrophoneDevice', name: 'MacBook Pro Microphone', isDefault: true },
+      { id: 'zoom-audio', name: 'ZoomAudioDevice', isDefault: false }
+    ]);
+
+    expect(normalized[0]).toEqual({
+      id: 'system-default',
+      name: 'System Default (MacBook Pro Microphone)',
+      isDefault: true
+    });
+    expect(normalized[1].id).toBe('BuiltInMicrophoneDevice');
+    expect(resolveSelectedMicId('system-default', normalized)).toBe('system-default');
+    expect(resolveSelectedMicId('BuiltInMicrophoneDevice', normalized)).toBe('BuiltInMicrophoneDevice');
+    expect(resolveSelectedMicId('removed-device-id', normalized)).toBe('system-default');
+
+    expect(rmsToDbfs(0)).toBe(-60);
+    expect(rmsToDbfs(0.1)).toBe(-20);
+
+    const mainTs = fs.readFileSync(path.resolve(__dirname, '../../app/electron/main.ts'), 'utf8');
+    expect(mainTs).toContain("systemPreferences.askForMediaAccess('microphone')");
+    expect(mainTs).toContain("systemPreferences.getMediaAccessStatus('microphone')");
+    expect(mainTs).toContain('systemPreferences.isTrustedAccessibilityClient(true)');
+    expect(mainTs).toContain('setPermissionRequestHandler');
   });
 });

@@ -85,6 +85,12 @@ func listAudioDevices() {
             isDefault: dev.uniqueID == defaultId
         )
     }
+    devices.sort { lhs, rhs in
+        if lhs.isDefault != rhs.isDefault {
+            return lhs.isDefault
+        }
+        return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending
+    }
     if devices.isEmpty {
         devices.append(AudioDeviceOutput(id: "system-default", name: "System Default Microphone", isDefault: true))
     }

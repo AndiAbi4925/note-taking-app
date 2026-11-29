@@ -25,7 +25,7 @@ import type {
 import { NOME_BRAND } from '../../shared/brand';
 import { deriveMemoTitleFromText } from '../../shared/textUtils';
 import { evaluatePreflightTarget, revalidateTargetForInsertion } from '../../server/src/session/focusGuard';
-import { LiveMicRecorder } from './lib/audioCapture';
+import { LiveMicRecorder, normalizeAudioDevices } from './lib/audioCapture';
 import { nomeApi } from './lib/api';
 import { RecordingHud } from './components/RecordingHud';
 import { ResultRecoveryCard } from './components/ResultRecoveryCard';
@@ -135,11 +135,29 @@ export const App: React.FC = () => {
     setProfiles(profRes.profiles);
   }, [selectedWorkspace, memoStatusFilter, memoSearch, historySearch, dictSearch]);
 
+  const refreshHardwareStatus = useCallback(async () => {
+    const [perms, rawDevs] = await Promise.all([nomeApi.getPermissions(), nomeApi.listAudioDevices()]);
+    setPermissions(perms);
+    setDevices(normalizeAudioDevices(rawDevs));
+    return perms;
+  }, []);
+
+  const handleRequestPermission = useCallback(
+    async (pane: 'microphone' | 'accessibility'): Promise<PermissionStatus> => {
+      const updated = await nomeApi.requestPermission(pane);
+      setPermissions(updated);
+      const rawDevs = await nomeApi.listAudioDevices();
+      setDevices(normalizeAudioDevices(rawDevs));
+      return updated;
+    },
+    []
+  );
+
   const boot = useCallback(async () => {
     try {
       setLoading(true);
       const gwInfo = await nomeApi.init();
-      const [health, perms, devs] = await Promise.all([
+      const [health, perms, rawDevs] = await Promise.all([
         nomeApi.getHealth(),
         nomeApi.getPermissions(),
         nomeApi.listAudioDevices()
@@ -151,7 +169,7 @@ export const App: React.FC = () => {
         arch: gwInfo.arch
       });
       setPermissions(perms);
-      setDevices(devs);
+      setDevices(normalizeAudioDevices(rawDevs));
       await refreshData();
       setBootError(null);
     } catch (err) {
@@ -164,6 +182,32 @@ export const App: React.FC = () => {
   useEffect(() => {
     void boot();
   }, [boot]);
+
+  // Auto-refresh OS permissions & connected microphones when returning from System Settings or plugging in a mic
+  useEffect(() => {
+    if (loading || bootError) return;
+    const onFocusOrVisible = () => {
+      if (document.visibilityState !== 'hidden') {
+        void refreshHardwareStatus();
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    const mediaDevices = typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined;
+    const onDeviceChange = () => void refreshHardwareStatus();
+    mediaDevices?.addEventListener?.('devicechange', onDeviceChange);
+    return () => {
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+      mediaDevices?.removeEventListener?.('devicechange', onDeviceChange);
+    };
+  }, [loading, bootError, refreshHardwareStatus]);
+
+  useEffect(() => {
+    if (!loading && !bootError && nav === 'settings') {
+      void refreshHardwareStatus();
+    }
+  }, [nav, loading, bootError, refreshHardwareStatus]);
 
   useEffect(() => {
     if (!loading && !bootError) {
@@ -244,10 +288,12 @@ export const App: React.FC = () => {
 
     // DEF-201: Capture real 16kHz PCM16 microphone audio when using live ASR providers
     if (provider !== 'local') {
+      const chosenMic = devices.find((d) => d.id === settings?.selectedMicId);
       const rec = new LiveMicRecorder();
       try {
         const started = await rec.start({
           deviceId: settings?.selectedMicId,
+          deviceName: chosenMic?.name,
           onRms: (rms) => setRmsLevel(Math.min(1, rms * 5)),
           onDisconnected: (partialClip) => {
             stopTimer();
@@ -503,9 +549,15 @@ export const App: React.FC = () => {
             await refreshData();
           }
         }}
-        onRefreshPermissions={async () => setPermissions(await nomeApi.getPermissions())}
+        onRefreshPermissions={async () => {
+          await refreshHardwareStatus();
+        }}
+        onRequestPermission={handleRequestPermission}
         onOpenSettings={async (pane) => {
-          if (window.nomeDesktop) await window.nomeDesktop.openOsSettings(pane);
+          if (window.nomeDesktop) {
+            await window.nomeDesktop.openOsSettings(pane);
+            await refreshHardwareStatus();
+          }
         }}
         onSelectMic={(id) => void nomeApi.updateSettings({ selectedMicId: id }).then(() => refreshData())}
         onPracticeDictate={async (sample) => {
@@ -918,8 +970,14 @@ export const App: React.FC = () => {
             onOpenFolder={async () => {
               await window.nomeDesktop?.openFolder(settings.workspaceRoot);
             }}
+            onRequestPermission={handleRequestPermission}
+            onRefreshHardware={async () => {
+              await refreshHardwareStatus();
+              showToast('Refreshed microphone devices and OS permissions.');
+            }}
             onOpenOsSettings={async (pane) => {
               await window.nomeDesktop?.openOsSettings(pane);
+              await refreshHardwareStatus();
             }}
             onExportData={async (scope) => {
               const res = await nomeApi.exportScopedData(scope);

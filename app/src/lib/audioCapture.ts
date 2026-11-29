@@ -1,3 +1,5 @@
+import type { AudioDeviceInfo } from '../../../shared/types';
+
 export function computeRms(samples: Float32Array): number {
   if (samples.length === 0) return 0;
   let sumSq = 0;
@@ -5,6 +7,37 @@ export function computeRms(samples: Float32Array): number {
     sumSq += samples[i] * samples[i];
   }
   return Math.sqrt(sumSq / samples.length);
+}
+
+export function rmsToDbfs(rms: number): number {
+  if (!Number.isFinite(rms) || rms <= 0.001) return -60;
+  return Math.max(-60, Math.min(0, Math.round(20 * Math.log10(rms))));
+}
+
+/**
+ * Ensures the microphone dropdown always includes a valid 'system-default' entry showing
+ * the real OS default mic name first, followed by individual physical devices with default first.
+ */
+export function normalizeAudioDevices(nativeDevices: AudioDeviceInfo[]): AudioDeviceInfo[] {
+  const physical = [...nativeDevices].filter((d) => d.id && d.id !== 'system-default');
+  physical.sort((a, b) => {
+    if (a.isDefault !== b.isDefault) return a.isDefault ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  });
+
+  const defaultDev = physical.find((d) => d.isDefault) ?? physical[0];
+  const systemDefaultOption: AudioDeviceInfo = {
+    id: 'system-default',
+    name: defaultDev ? `System Default (${defaultDev.name})` : 'System Default Microphone',
+    isDefault: true
+  };
+
+  return [systemDefaultOption, ...physical.map((d) => ({ ...d, isDefault: false }))];
+}
+
+export function resolveSelectedMicId(selectedMicId: string, devices: AudioDeviceInfo[]): string {
+  if (devices.some((d) => d.id === selectedMicId)) return selectedMicId;
+  return devices[0]?.id ?? 'system-default';
 }
 
 export function downsampleFloat32(
@@ -75,19 +108,53 @@ export class LiveMicRecorder {
 
   public async start(options: {
     deviceId?: string;
+    deviceName?: string;
     onRms?: (rms: number) => void;
     onDisconnected?: (partialClip: CapturedAudioClip) => void;
   }): Promise<boolean> {
     if (!navigator.mediaDevices?.getUserMedia) {
       return false;
     }
-    const audioConstraint: MediaTrackConstraints | boolean =
-      options.deviceId && options.deviceId !== 'system-default'
-        ? { deviceId: { exact: options.deviceId }, channelCount: 1 }
-        : { channelCount: 1 };
 
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint, video: false });
+    let resolvedWebDeviceId: string | undefined;
+    if (options.deviceId && options.deviceId !== 'system-default' && navigator.mediaDevices.enumerateDevices) {
+      try {
+        const webDevices = (await navigator.mediaDevices.enumerateDevices()).filter(
+          (d) => d.kind === 'audioinput'
+        );
+        const exact = webDevices.find((d) => d.deviceId === options.deviceId);
+        if (exact) {
+          resolvedWebDeviceId = exact.deviceId;
+        } else if (options.deviceName) {
+          const needle = options.deviceName.toLowerCase();
+          const byLabel = webDevices.find(
+            (d) => d.label && (d.label.toLowerCase().includes(needle) || needle.includes(d.label.toLowerCase()))
+          );
+          if (byLabel) resolvedWebDeviceId = byLabel.deviceId;
+        }
+      } catch {
+        // Fall back to default microphone constraint
+      }
+    }
+
+    const audioConstraint: MediaTrackConstraints = resolvedWebDeviceId
+      ? { deviceId: { ideal: resolvedWebDeviceId }, channelCount: 1 }
+      : { channelCount: 1 };
+
+    try {
+      this.stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint, video: false });
+    } catch (err) {
+      // If a specific device constraint fails, retry once with system default microphone
+      if (resolvedWebDeviceId) {
+        this.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 }, video: false });
+      } else {
+        throw err;
+      }
+    }
     this.audioCtx = new AudioContext();
+    if (this.audioCtx.state === 'suspended') {
+      await this.audioCtx.resume();
+    }
     this.sampleRate = this.audioCtx.sampleRate;
     this.source = this.audioCtx.createMediaStreamSource(this.stream);
     this.processor = this.audioCtx.createScriptProcessor(4096, 1, 1);
@@ -116,8 +183,11 @@ export class LiveMicRecorder {
       options.onRms?.(rms);
     };
 
+    const silentGain = this.audioCtx.createGain();
+    silentGain.gain.value = 0;
     this.source.connect(this.processor);
-    this.processor.connect(this.audioCtx.destination);
+    this.processor.connect(silentGain);
+    silentGain.connect(this.audioCtx.destination);
     return true;
   }
 

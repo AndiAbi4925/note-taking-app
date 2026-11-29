@@ -12,6 +12,7 @@ export interface NomeDesktopBridge {
     shortcutsPaused: boolean;
   }>;
   getPermissions: () => Promise<PermissionStatus>;
+  requestPermission: (pane: 'microphone' | 'accessibility') => Promise<PermissionStatus>;
   listAudioDevices: () => Promise<AudioDeviceInfo[]>;
   captureTargetSnapshot: () => Promise<TargetSnapshot | null>;
   insertPlainText: (text: string) => Promise<{ status: string; detail?: string }>;
@@ -31,6 +32,7 @@ export interface NomeDesktopBridge {
 const api: NomeDesktopBridge = {
   getGatewayInfo: () => ipcRenderer.invoke('nome:gateway-info'),
   getPermissions: () => ipcRenderer.invoke('nome:permissions'),
+  requestPermission: (pane) => ipcRenderer.invoke('nome:request-permission', pane),
   listAudioDevices: () => ipcRenderer.invoke('nome:devices'),
   captureTargetSnapshot: () => ipcRenderer.invoke('nome:snapshot-target'),
   insertPlainText: (text) => ipcRenderer.invoke('nome:insert-text', text),

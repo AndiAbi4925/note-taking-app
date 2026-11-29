@@ -8,13 +8,15 @@ import {
   Menu,
   nativeImage,
   safeStorage,
+  session,
   shell,
+  systemPreferences,
   Tray
 } from 'electron';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { SpeechProviderId } from '../../shared/types';
+import type { PermissionStatus, SpeechProviderId } from '../../shared/types';
 import { startLocalGateway, type RunningGateway } from '../../server/src/gateway';
 import { getOsSettingsDeepLink, PlatformNativeBridge } from '../../native/win-helper/platformBridge';
 import { SecretVault } from './secretVault';
@@ -242,6 +244,26 @@ async function bootGateway(workspaceRoot: string, vault: SecretVault): Promise<v
   gateway.service.memos.seedStarterMemoIfEmpty();
 }
 
+function mapDarwinMicStatus(raw: string): PermissionStatus['microphone'] {
+  if (raw === 'granted') return 'granted';
+  if (raw === 'denied' || raw === 'restricted') return 'denied';
+  if (raw === 'not-determined') return 'not_determined';
+  return 'unknown';
+}
+
+async function getLivePermissions(nativeBridge: PlatformNativeBridge): Promise<PermissionStatus> {
+  if (process.platform === 'darwin') {
+    const micRaw = systemPreferences.getMediaAccessStatus('microphone');
+    const axTrusted = systemPreferences.isTrustedAccessibilityClient(false);
+    return {
+      microphone: mapDarwinMicStatus(micRaw),
+      accessibility: axTrusted ? 'granted' : 'denied',
+      platform: 'darwin'
+    };
+  }
+  return nativeBridge.getPermissions();
+}
+
 app.setName('Nome. Desktop');
 
 app.whenReady().then(async () => {
@@ -252,6 +274,41 @@ app.whenReady().then(async () => {
       app.dock.setIcon(dockImg);
     }
   }
+
+  // Ensure Chromium Web Audio / MediaDevices requests trigger macOS TCC prompt instead of failing silently
+  session.defaultSession.setPermissionCheckHandler((_webContents, permission) => {
+    if (permission === 'media') {
+      if (process.platform === 'darwin') {
+        return systemPreferences.getMediaAccessStatus('microphone') !== 'denied';
+      }
+      return true;
+    }
+    return false;
+  });
+
+  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback) => {
+    if (permission === 'media') {
+      if (process.platform === 'darwin') {
+        const current = systemPreferences.getMediaAccessStatus('microphone');
+        if (current === 'granted') {
+          callback(true);
+          return;
+        }
+        if (current === 'not-determined') {
+          void systemPreferences
+            .askForMediaAccess('microphone')
+            .then((granted) => callback(granted))
+            .catch(() => callback(false));
+          return;
+        }
+        callback(false);
+        return;
+      }
+      callback(true);
+      return;
+    }
+    callback(false);
+  });
 
   const vault = new SecretVault(path.join(app.getPath('userData'), 'keys.enc.json'), safeStorage);
   const nativeBridge = new PlatformNativeBridge({
@@ -277,7 +334,35 @@ app.whenReady().then(async () => {
     shortcutsPaused
   }));
 
-  ipcMain.handle('nome:permissions', () => nativeBridge.getPermissions());
+  ipcMain.handle('nome:permissions', () => getLivePermissions(nativeBridge));
+
+  ipcMain.handle('nome:request-permission', async (_e, pane: 'microphone' | 'accessibility') => {
+    if (process.platform === 'darwin') {
+      if (pane === 'microphone') {
+        const before = systemPreferences.getMediaAccessStatus('microphone');
+        if (before === 'not-determined') {
+          await systemPreferences.askForMediaAccess('microphone');
+        }
+        const after = systemPreferences.getMediaAccessStatus('microphone');
+        if (after !== 'granted') {
+          const link = getOsSettingsDeepLink(process.platform, 'microphone');
+          if (link) await shell.openExternal(link);
+        }
+      } else if (pane === 'accessibility') {
+        // Passing true triggers the macOS Accessibility prompt and registers Nome in Privacy & Security -> Accessibility
+        const trusted = systemPreferences.isTrustedAccessibilityClient(true);
+        if (!trusted) {
+          const link = getOsSettingsDeepLink(process.platform, 'accessibility');
+          if (link) await shell.openExternal(link);
+        }
+      }
+    } else {
+      const link = getOsSettingsDeepLink(process.platform, pane);
+      if (link) await shell.openExternal(link);
+    }
+    return getLivePermissions(nativeBridge);
+  });
+
   ipcMain.handle('nome:devices', () => nativeBridge.listAudioDevices());
   ipcMain.handle('nome:snapshot-target', () => nativeBridge.captureTargetSnapshot());
   ipcMain.handle('nome:insert-text', (_e, text: string) => nativeBridge.insertPlainText(text));
@@ -312,6 +397,16 @@ app.whenReady().then(async () => {
   });
 
   ipcMain.handle('nome:open-os-settings', async (_e, pane: 'microphone' | 'accessibility') => {
+    if (process.platform === 'darwin') {
+      if (pane === 'microphone' && systemPreferences.getMediaAccessStatus('microphone') === 'not-determined') {
+        const granted = await systemPreferences.askForMediaAccess('microphone');
+        if (granted) {
+          return { ok: true, link: '' };
+        }
+      } else if (pane === 'accessibility' && !systemPreferences.isTrustedAccessibilityClient(false)) {
+        systemPreferences.isTrustedAccessibilityClient(true);
+      }
+    }
     const link = getOsSettingsDeepLink(process.platform, pane);
     if (link) await shell.openExternal(link);
     return { ok: Boolean(link), link };

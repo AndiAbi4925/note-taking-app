@@ -255,6 +255,11 @@ class NomeApiClient {
     return { microphone: 'granted', accessibility: 'granted', platform: 'darwin' };
   }
 
+  public async requestPermission(pane: 'microphone' | 'accessibility'): Promise<PermissionStatus> {
+    if (window.nomeDesktop) return window.nomeDesktop.requestPermission(pane);
+    return { microphone: 'granted', accessibility: 'granted', platform: 'darwin' };
+  }
+
   public async listAudioDevices(): Promise<AudioDeviceInfo[]> {
     if (window.nomeDesktop) return window.nomeDesktop.listAudioDevices();
     return [{ id: 'system-default', name: 'System Default Microphone', isDefault: true }];
