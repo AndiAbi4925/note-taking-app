@@ -9,12 +9,12 @@ Rule for Phase 6 and Phase 7 fixes: every small feature or fix uses at least 5 s
 | Metric | Value |
 | :--- | :--- |
 | Branch | `main` |
-| Features logged | 0 (preflight initialized) |
-| Total commits | Pending initial push |
-| Total pushes | Pending initial push |
+| Features logged | 0 (preflight complete) |
+| Total commits | 1 |
+| Total pushes | 1 |
 
 ## Feature and Phase Ledger
 
 | Phase / Feature | Commit Count | Commit Hashes | Notes |
 | :--- | :--- | :--- | :--- |
-| Phase 0 Preflight | Pending | Pending | Initial preflight docs, QA references, status, and decision log |
+| Phase 0 Preflight | 1 | `cbb9642` | Initial preflight docs, QA references, status, and decision log |

@@ -1,6 +1,6 @@
 # Project Status and Capabilities
 
-- **Current Phase:** Phase 0 (Preflight) -> transitioning to Phase 1 (Research, Brand Integration, and Brainstorm)
+- **Current Phase:** Phase 1 (Research, Brand Integration, and Brainstorm) - deliverables committed, awaiting user concept selection (Question Window 1)
 - **Last Updated:** 2026-11-29
 - **Repository:** `https://github.com/AndiAbi4925/note-taking-app.git` (local clone at `/Users/andiabi4925/.gemini/antigravity/scratch/note-taking-app`)
 - **Live Brand Reference:** `https://nome-front-end.vercel.app`
