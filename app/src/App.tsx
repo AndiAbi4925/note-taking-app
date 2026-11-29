@@ -1,0 +1,788 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  BookOpen,
+  Clock,
+  FolderKanban,
+  FolderOpen,
+  Home,
+  Mic,
+  Plus,
+  Settings as SettingsIcon
+} from 'lucide-react';
+import type {
+  AppSettings,
+  AudioDeviceInfo,
+  DictationHistoryItem,
+  DictionaryEntry,
+  HudVisualState,
+  MemoDocument,
+  PermissionStatus,
+  RecoveryPayload,
+  SpeechProviderId,
+  WorkspaceSummary
+} from '../../shared/types';
+import { NOME_BRAND } from '../../shared/brand';
+import { nomeApi } from './lib/api';
+import { RecordingHud } from './components/RecordingHud';
+import { ResultRecoveryCard } from './components/ResultRecoveryCard';
+import { OnboardingFlow } from './components/OnboardingFlow';
+import { WorkspacesView } from './components/WorkspacesView';
+import { MemoEditorView } from './components/MemoEditorView';
+import { HistoryView } from './components/HistoryView';
+import { DictionaryView } from './components/DictionaryView';
+import { SettingsView } from './components/SettingsView';
+import { ConfirmModal } from './components/ConfirmModal';
+
+type NavTab = 'home' | 'workspaces' | 'history' | 'dictionary' | 'settings';
+
+export const App: React.FC = () => {
+  const [loading, setLoading] = useState(true);
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [nav, setNav] = useState<NavTab>('home');
+
+  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [permissions, setPermissions] = useState<PermissionStatus>({
+    microphone: 'unknown',
+    accessibility: 'denied',
+    platform: 'darwin'
+  });
+  const [devices, setDevices] = useState<AudioDeviceInfo[]>([]);
+  const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
+  const [memos, setMemos] = useState<MemoDocument[]>([]);
+  const [activeMemo, setActiveMemo] = useState<MemoDocument | null>(null);
+  const [historyItems, setHistoryItems] = useState<DictationHistoryItem[]>([]);
+  const [dictionaryEntries, setDictionaryEntries] = useState<DictionaryEntry[]>([]);
+  const [usageSummary, setUsageSummary] = useState<{
+    totalSessions: number;
+    weeklyMinutesUsed: number;
+    weeklyWordsCount: number;
+    softCapMinutes: number | null;
+    remainingMinutes: number | null;
+    budgetReached: boolean;
+  } | null>(null);
+
+  const [buildInfo, setBuildInfo] = useState({ version: '1.0.0', schemaVersion: 2, platform: 'darwin', arch: 'arm64' });
+  const [selectedWorkspace, setSelectedWorkspace] = useState<string | null>(null);
+  const [memoSearch, setMemoSearch] = useState('');
+  const [memoStatusFilter, setMemoStatusFilter] = useState<'all' | 'draft' | 'completed'>('all');
+  const [historySearch, setHistorySearch] = useState('');
+  const [dictSearch, setDictSearch] = useState('');
+
+  // Dictation HUD & Recovery state
+  const [hudState, setHudState] = useState<HudVisualState>('Ready');
+  const [hudMessage, setHudMessage] = useState('Ready to dictate');
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const [rmsLevel, setRmsLevel] = useState(0.2);
+  const [recovery, setRecovery] = useState<RecoveryPayload | null>(null);
+  const [quickDraftText, setQuickDraftText] = useState(
+    'Please send the revised deck to Dara on Thursday, uh Friday at 3 PM. Approved budget is $1,500, not $5,000.'
+  );
+  const [toast, setToast] = useState<string | null>(null);
+
+  const [pendingDeleteScope, setPendingDeleteScope] = useState<'history' | 'dictionary' | 'memos' | null>(null);
+
+  const timerRef = useRef<number | null>(null);
+  const recordingStartRef = useRef<number>(0);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+    window.setTimeout(() => setToast(null), 3500);
+  }, []);
+
+  const refreshData = useCallback(async () => {
+    const [wsList, memoList, histList, dictList, usage, stg] = await Promise.all([
+      nomeApi.listWorkspaces(),
+      nomeApi.listMemos({
+        workspace: selectedWorkspace ?? undefined,
+        status: memoStatusFilter,
+        q: memoSearch || undefined
+      }),
+      nomeApi.listHistory(historySearch || undefined),
+      nomeApi.listDictionary(dictSearch || undefined),
+      nomeApi.getUsageSummary(),
+      nomeApi.getSettings()
+    ]);
+    setWorkspaces(wsList);
+    setMemos(memoList);
+    setHistoryItems(histList);
+    setDictionaryEntries(dictList);
+    setUsageSummary(usage);
+    setSettings(stg);
+  }, [selectedWorkspace, memoStatusFilter, memoSearch, historySearch, dictSearch]);
+
+  const boot = useCallback(async () => {
+    try {
+      setLoading(true);
+      const gwInfo = await nomeApi.init();
+      const [health, perms, devs] = await Promise.all([
+        nomeApi.getHealth(),
+        nomeApi.getPermissions(),
+        nomeApi.listAudioDevices()
+      ]);
+      setBuildInfo({
+        version: health.buildVersion || gwInfo.version,
+        schemaVersion: health.schemaVersion,
+        platform: gwInfo.platform,
+        arch: gwInfo.arch
+      });
+      setPermissions(perms);
+      setDevices(devs);
+      await refreshData();
+      setBootError(null);
+    } catch (err) {
+      setBootError(err instanceof Error ? err.message : 'Failed to connect to local Nome gateway.');
+    } finally {
+      setLoading(false);
+    }
+  }, [refreshData]);
+
+  useEffect(() => {
+    void boot();
+  }, [boot]);
+
+  useEffect(() => {
+    if (!loading && !bootError) {
+      void refreshData();
+    }
+  }, [selectedWorkspace, memoStatusFilter, memoSearch, historySearch, dictSearch]);
+
+  // Listen to Electron tray navigation and global dictation triggers
+  useEffect(() => {
+    if (!window.nomeDesktop) return;
+    const unsubNav = window.nomeDesktop.onNavigate((target) => {
+      if (target === 'workspaces') {
+        setActiveMemo(null);
+        setNav('workspaces');
+      } else if (target === 'settings') {
+        setNav('settings');
+      } else if (target === 'new-memo') {
+        void handleCreateMemo(workspaces[0]?.slug ?? 'weekly-team-sync');
+      }
+    });
+    const unsubDict = window.nomeDesktop.onGlobalDictateTrigger(() => {
+      if (hudState === 'Listening' || hudState === 'NearCap') {
+        void finishDictation();
+      } else {
+        startDictation();
+      }
+    });
+    return () => {
+      unsubNav();
+      unsubDict();
+    };
+  });
+
+  // Global Esc cancellation during active recording (U07)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && (hudState === 'Listening' || hudState === 'NearCap' || hudState === 'Processing')) {
+        cancelDictation();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [hudState]);
+
+  const stopTimer = () => {
+    if (timerRef.current !== null) {
+      window.clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+  };
+
+  const startDictation = () => {
+    if (hudState === 'Listening' || hudState === 'Processing') return;
+    setRecovery(null);
+    setElapsedSec(0);
+    setHudState('Listening');
+    setHudMessage('Listening...');
+    recordingStartRef.current = Date.now();
+    stopTimer();
+    timerRef.current = window.setInterval(() => {
+      const sec = Math.floor((Date.now() - recordingStartRef.current) / 1000);
+      setElapsedSec(sec);
+      setRmsLevel(0.35 + ((sec * 17) % 10) * 0.06);
+      if (sec >= 300) {
+        void finishDictation();
+      } else if (sec >= 270) {
+        setHudState('NearCap');
+        setHudMessage(`Approaching 5 min cap (${300 - sec}s left)`);
+      }
+    }, 300);
+  };
+
+  const cancelDictation = () => {
+    stopTimer();
+    setElapsedSec(0);
+    setHudState('Ready');
+    setHudMessage('Dictation cancelled');
+    window.setTimeout(() => setHudMessage('Ready to dictate'), 1800);
+  };
+
+  const finishDictation = async (overrideText?: string) => {
+    stopTimer();
+    const durationMs = Math.max(600, Date.now() - recordingStartRef.current);
+    setHudState('Processing');
+    setHudMessage('Cleaning up text...');
+    try {
+      const result = await nomeApi.transcribe({
+        simulatedTranscript: overrideText ?? quickDraftText,
+        durationMs,
+        mode: settings?.mode ?? 'clean',
+        language: settings?.language ?? 'en',
+        provider: settings?.provider ?? 'local',
+        targetApp: 'Nome. Desktop'
+      });
+
+      await refreshData();
+      setHudState('Inserted');
+      setHudMessage(
+        result.deliveryEligibility === 'review_required'
+          ? 'Held for Critical Fact Review'
+          : 'Text cleaned and ready'
+      );
+
+      setRecovery({
+        sessionId: result.sessionId,
+        reason: result.safetyFlags.length > 0 ? 'FactWarning' : 'NoTarget',
+        headline:
+          result.safetyFlags.length > 0
+            ? 'Critical facts changed during cleanup. Review before copying.'
+            : 'Dictation ready. Copy or save directly into a local Memo.',
+        explanation:
+          result.safetyFlags.length > 0
+            ? result.safetyDetails.join(' ')
+            : 'Toggle between Clean and Verbatim text, copy to clipboard, or archive straight to a Markdown Memo.',
+        result,
+        canRetryFromRam: false
+      });
+
+      window.setTimeout(() => {
+        setHudState('Ready');
+        setHudMessage('Ready to dictate');
+      }, 2200);
+    } catch (err) {
+      setHudState('OfflineOrError');
+      setHudMessage(err instanceof Error ? err.message : 'Speech engine error');
+    }
+  };
+
+  const handleCreateMemo = async (workspaceSlug: string, initialBody = '', initialTitle = '') => {
+    const saved = await nomeApi.saveMemo({
+      workspace: workspaceSlug,
+      title: initialTitle || 'Untitled Memo',
+      status: 'draft',
+      bodyMarkdown: initialBody || 'Dictate or write your notes here.'
+    });
+    if (saved) {
+      await refreshData();
+      setActiveMemo(saved);
+      setNav('workspaces');
+      showToast(`Created local file ${saved.id}.md`);
+    }
+  };
+
+  const handleSaveDictationToMemo = async (text: string, workspaceSlug = 'weekly-team-sync') => {
+    const titleSnippet = text.split(/[.!?]/)[0]?.trim().slice(0, 48) || 'Voice Dictation Memo';
+    await handleCreateMemo(workspaceSlug, text, titleSnippet);
+    setRecovery(null);
+  };
+
+  const handleConfirmScopedDelete = async () => {
+    if (!pendingDeleteScope) return;
+    const scope = pendingDeleteScope;
+    setPendingDeleteScope(null);
+    const res = await nomeApi.deleteScopedData(scope);
+    await refreshData();
+    showToast(`Deleted ${res.deletedCount} item(s) from ${scope}.`);
+  };
+
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#F8F7F3] flex items-center justify-center p-6">
+        <div className="nome-card p-8 text-center space-y-3">
+          <img src={NOME_BRAND.logoPath} alt="Nome." className="h-10 mx-auto" />
+          <p className="text-sm text-[#666666] font-mono">Starting local loopback workspace...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (bootError || !settings) {
+    return (
+      <div className="min-h-screen bg-[#F8F7F3] flex items-center justify-center p-6">
+        <div className="nome-card-active max-w-md p-6 space-y-4">
+          <img src={NOME_BRAND.logoPath} alt="Nome." className="h-9" />
+          <h1 className="text-lg font-black text-black">Local Gateway Unavailable</h1>
+          <p className="text-sm text-[#666666]">{bootError ?? 'Could not load local settings.'}</p>
+          <button type="button" onClick={() => void boot()} className="nome-btn-primary text-sm cursor-pointer">
+            Retry Connection
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (!settings.onboardingCompleted) {
+    return (
+      <OnboardingFlow
+        workspaceRoot={settings.workspaceRoot}
+        permissions={permissions}
+        devices={devices}
+        selectedMicId={settings.selectedMicId}
+        shortcutLabel={settings.pushToTalkShortcut}
+        onPickFolder={async () => {
+          if (!window.nomeDesktop) return;
+          const res = await window.nomeDesktop.pickFolder();
+          if (!res.canceled && res.url && res.token) {
+            nomeApi.updateConnection({ url: res.url, token: res.token, workspaceRoot: res.workspaceRoot });
+            await refreshData();
+          }
+        }}
+        onRefreshPermissions={async () => setPermissions(await nomeApi.getPermissions())}
+        onOpenSettings={async (pane) => {
+          if (window.nomeDesktop) await window.nomeDesktop.openOsSettings(pane);
+        }}
+        onSelectMic={(id) => void nomeApi.updateSettings({ selectedMicId: id }).then(() => refreshData())}
+        onPracticeDictate={async (sample) => {
+          const r = await nomeApi.transcribe({
+            simulatedTranscript: sample,
+            mode: 'clean',
+            language: 'en',
+            provider: 'local',
+            targetApp: 'Onboarding Practice'
+          });
+          await refreshData();
+          return r.selectedText;
+        }}
+        onComplete={async () => {
+          await nomeApi.updateSettings({ onboardingCompleted: true });
+          await refreshData();
+        }}
+      />
+    );
+  }
+
+  const navItems: Array<{ id: NavTab; label: string; icon: React.ReactNode }> = [
+    { id: 'home', label: 'Home', icon: <Home size={16} /> },
+    { id: 'workspaces', label: 'Workspaces & Memos', icon: <FolderKanban size={16} /> },
+    { id: 'history', label: 'Dictation History', icon: <Clock size={16} /> },
+    { id: 'dictionary', label: 'Personal Dictionary', icon: <BookOpen size={16} /> },
+    { id: 'settings', label: 'Settings', icon: <SettingsIcon size={16} /> }
+  ];
+
+  return (
+    <div className="min-h-screen bg-[#F8F7F3] flex text-black">
+      {/* Left 240px Sidebar matching Figma Page 10 */}
+      <aside className="w-[248px] shrink-0 border-r border-[#D9D9D9] bg-[#F8F7F3] p-5 flex flex-col justify-between">
+        <div className="space-y-6">
+          <div className="px-1 pt-1">
+            <img
+              src={NOME_BRAND.logoPath}
+              alt="Nome. official logo"
+              className="h-9 w-auto object-contain"
+            />
+          </div>
+
+          <nav aria-label="Main navigation" className="space-y-1.5">
+            {navItems.map((item) => {
+              const active = nav === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveMemo(null);
+                    setNav(item.id);
+                  }}
+                  aria-current={active ? 'page' : undefined}
+                  className={`w-full flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm transition-colors cursor-pointer ${
+                    active
+                      ? 'bg-white border-[1.5px] border-black font-bold text-black'
+                      : 'text-[#666666] font-medium hover:bg-white/60 hover:text-black'
+                  }`}
+                >
+                  {item.icon}
+                  {item.label}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Bottom Local Ownership Status Card */}
+        <div className="nome-card p-3.5 space-y-1.5">
+          <span className="inline-block rounded-full bg-[#E8F8EE] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#1B7A42]">
+            100% Local &bull; Free
+          </span>
+          <div className="truncate font-mono text-[11px] text-[#666666]" title={settings.workspaceRoot}>
+            {settings.workspaceRoot}
+          </div>
+          <div className="text-[11px] text-[#666666]">
+            Engine: <strong className="text-black capitalize">{settings.provider.replace('_', ' ')}</strong>
+          </div>
+        </div>
+      </aside>
+
+      {/* Main Fluid Content Area */}
+      <main className="flex-1 min-w-0 overflow-y-auto p-7 space-y-6">
+        {/* Top Live Recording HUD Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <RecordingHud
+            state={hudState}
+            message={hudMessage}
+            elapsedSec={elapsedSec}
+            rmsLevel={rmsLevel}
+            shortcutLabel={settings.pushToTalkShortcut}
+            onStop={() => void finishDictation()}
+            onCancel={cancelDictation}
+            onSwitchLocal={() =>
+              void nomeApi.updateSettings({ provider: 'local' }).then(() => {
+                setHudState('Ready');
+                setHudMessage('Switched to Local Engine');
+                void refreshData();
+              })
+            }
+          />
+          <div className="font-mono text-xs text-[#666666]">
+            Zero Account &bull; MIT License &bull; v{buildInfo.version}
+          </div>
+        </div>
+
+        {toast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="rounded-xl border border-[#1B7A42] bg-[#E8F8EE] px-4 py-2.5 text-xs font-semibold text-[#1B7A42]"
+          >
+            {toast}
+          </div>
+        )}
+
+        {recovery && (
+          <ResultRecoveryCard
+            recovery={recovery}
+            workspaces={workspaces}
+            onCopy={(txt) => {
+              void nomeApi.copyText(txt);
+              showToast('Copied dictated text to clipboard.');
+            }}
+            onSaveToMemo={(txt, ws) => void handleSaveDictationToMemo(txt, ws)}
+            onDismiss={() => setRecovery(null)}
+          />
+        )}
+
+        {/* Active View Switcher */}
+        {nav === 'home' && (
+          <div className="space-y-7">
+            {/* Hero Dictation Card matching Figma 12:21 */}
+            <section className="nome-card-active p-6 flex flex-wrap items-center justify-between gap-6">
+              <div className="space-y-3 flex-1 min-w-[280px]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="rounded-full bg-[#E8F8EE] px-3 py-1 font-mono text-xs font-semibold text-[#1B7A42]">
+                    Ready to Dictate
+                  </span>
+                  <span className="rounded-full bg-[#E5F7FF] px-3 py-1 font-mono text-xs font-semibold text-[#0072B2]">
+                    {settings.language.toUpperCase()} &bull; {settings.mode === 'clean' ? 'Clean' : 'Verbatim'}
+                  </span>
+                </div>
+                <h1 className="text-3xl font-black tracking-tight text-black">
+                  Hold {settings.pushToTalkShortcut} to Dictate into Any App.
+                </h1>
+                <p className="text-sm text-[#666666] max-w-2xl">
+                  Text is revalidated before insertion and can be saved directly as a local Markdown Memo on your
+                  computer.
+                </p>
+
+                {/* Quick Local Dictation Input for immediate keyless testing */}
+                <div className="pt-1 flex flex-wrap items-center gap-2">
+                  <input
+                    aria-label="Practice or local dictation input"
+                    value={quickDraftText}
+                    onChange={(e) => setQuickDraftText(e.target.value)}
+                    className="flex-1 min-w-[260px] min-h-[42px] rounded-full border border-[#8A8A87] bg-[#F8F7F3] px-4 text-xs text-black"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => (hudState === 'Listening' ? void finishDictation() : startDictation())}
+                    className="nome-btn-primary inline-flex items-center gap-2 text-sm cursor-pointer"
+                  >
+                    <Mic size={15} />
+                    {hudState === 'Listening' ? 'Finish Dictation' : `Quick Dictate (${settings.pushToTalkShortcut})`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleCreateMemo(workspaces[0]?.slug ?? 'weekly-team-sync')}
+                    className="nome-btn-dark inline-flex items-center gap-2 text-sm cursor-pointer"
+                  >
+                    <Plus size={15} /> New Memo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void window.nomeDesktop?.openFolder(settings.workspaceRoot)}
+                    className="nome-btn-secondary inline-flex items-center gap-2 text-sm cursor-pointer"
+                  >
+                    <FolderOpen size={15} /> Open Local Folder
+                  </button>
+                </div>
+              </div>
+
+              <img
+                src="brand/mascots/recording_bot.svg"
+                alt="Nome Recording Bot mascot"
+                className="h-28 w-28 shrink-0"
+              />
+            </section>
+
+            {/* Your Local Workspaces (4 Markdown Folders) */}
+            <section className="space-y-3">
+              <h2 className="text-xl font-black tracking-tight text-black">
+                Your Local Workspaces ({workspaces.length} Markdown Folders)
+              </h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                {workspaces.slice(0, 4).map((ws) => (
+                  <button
+                    key={ws.slug}
+                    type="button"
+                    onClick={() => {
+                      setSelectedWorkspace(ws.slug);
+                      setActiveMemo(null);
+                      setNav('workspaces');
+                    }}
+                    style={{ backgroundColor: ws.bgHex }}
+                    className="text-left rounded-3xl border border-[#D9D9D9] p-5 hover:border-black transition-colors cursor-pointer"
+                  >
+                    <img src={ws.mascotFile} alt={`${ws.name} mascot`} className="h-12 w-auto mb-3 object-contain" />
+                    <div className="text-base font-extrabold text-black">{ws.name}</div>
+                    <div className="text-xs text-[#666666] mt-0.5 line-clamp-1">{ws.description}</div>
+                    <div className="mt-3 font-mono text-xs text-[#666666]">
+                      {ws.memoCount} {ws.memoCount === 1 ? 'Memo' : 'Memos'} &bull; local .md
+                    </div>
+                  </button>
+                ))}
+              </div>
+            </section>
+
+            {/* Recent Memos */}
+            <section className="space-y-3">
+              <h2 className="text-xl font-black tracking-tight text-black">Recent Memos (Saved Locally)</h2>
+              {memos.slice(0, 3).map((memo) => (
+                <article
+                  key={memo.id}
+                  className="nome-card px-5 py-4 flex flex-wrap items-center justify-between gap-4"
+                >
+                  <div className="space-y-1 min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono text-xs font-bold text-[#666666]">{memo.id}</span>
+                      <span className="font-mono text-xs text-[#737373]">
+                        &bull; {memo.meetingDate || memo.updatedAt.slice(0, 10)}
+                      </span>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
+                          memo.status === 'completed'
+                            ? 'bg-[#E8F8EE] text-[#1B7A42]'
+                            : 'bg-[#FEF3C7] text-[#92400E]'
+                        }`}
+                      >
+                        {memo.status === 'completed' ? 'Completed' : 'Draft'}
+                      </span>
+                    </div>
+                    <h3 className="text-lg font-extrabold text-black truncate">{memo.title}</h3>
+                    <p className="text-xs text-[#666666] truncate">
+                      Host: {memo.leaderName || 'You'} &bull; {memo.location || memo.workspace} &bull; {memo.id}.md
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveMemo(memo);
+                      setNav('workspaces');
+                    }}
+                    className="nome-btn-secondary text-xs shrink-0 cursor-pointer"
+                  >
+                    Open Memo
+                  </button>
+                </article>
+              ))}
+            </section>
+          </div>
+        )}
+
+        {nav === 'workspaces' &&
+          (activeMemo ? (
+            <MemoEditorView
+              memo={activeMemo}
+              workspaces={workspaces}
+              onSave={async (updated) => {
+                const saved = await nomeApi.saveMemo(updated);
+                await refreshData();
+                if (saved) setActiveMemo(saved);
+                return saved;
+              }}
+              onDelete={async (id) => {
+                await nomeApi.deleteMemo(id);
+                setActiveMemo(null);
+                await refreshData();
+                showToast(`Deleted Memo ${id} and its local .md file.`);
+              }}
+              onExport={(id, fmt) => nomeApi.exportMemo(id, fmt)}
+              onDictateIntoMemo={async () => {
+                const r = await nomeApi.transcribe({
+                  simulatedTranscript: quickDraftText,
+                  mode: settings.mode,
+                  language: settings.language,
+                  provider: settings.provider,
+                  targetApp: `Memo ${activeMemo.id}`
+                });
+                await refreshData();
+                return r.selectedText;
+              }}
+              onBack={() => setActiveMemo(null)}
+            />
+          ) : (
+            <WorkspacesView
+              workspaces={workspaces}
+              memos={memos}
+              selectedWorkspace={selectedWorkspace}
+              searchQuery={memoSearch}
+              statusFilter={memoStatusFilter}
+              onSelectWorkspace={setSelectedWorkspace}
+              onSearchChange={setMemoSearch}
+              onStatusFilterChange={setMemoStatusFilter}
+              onOpenMemo={(m) => setActiveMemo(m)}
+              onCreateMemo={(slug) => void handleCreateMemo(slug)}
+              onCreateWorkspace={async (name, desc) => {
+                await nomeApi.createWorkspace(name, desc, '#F4F4F3');
+                await refreshData();
+                showToast(`Created Workspace folder "${name}".`);
+              }}
+            />
+          ))}
+
+        {nav === 'history' && (
+          <HistoryView
+            items={historyItems}
+            saveHistoryEnabled={settings.saveHistory}
+            searchQuery={historySearch}
+            onSearchChange={setHistorySearch}
+            onToggleSaveHistory={async (enabled) => {
+              await nomeApi.updateSettings({ saveHistory: enabled });
+              await refreshData();
+            }}
+            onCopy={(txt) => {
+              void nomeApi.copyText(txt);
+              showToast('Copied text to clipboard.');
+            }}
+            onSaveToMemo={(txt) => void handleSaveDictationToMemo(txt)}
+            onDeleteItem={async (id) => {
+              await nomeApi.deleteHistoryItem(id);
+              await refreshData();
+            }}
+            onRequestClearAll={() => setPendingDeleteScope('history')}
+          />
+        )}
+
+        {nav === 'dictionary' && (
+          <DictionaryView
+            entries={dictionaryEntries}
+            searchQuery={dictSearch}
+            onSearchChange={setDictSearch}
+            onAddTerm={async (term, locale, notes) => {
+              await nomeApi.addDictionaryTerm(term, locale, notes);
+              await refreshData();
+              showToast(`Added "${term.trim()}" to Personal Dictionary.`);
+            }}
+            onDeleteTerm={async (id) => {
+              await nomeApi.deleteDictionaryTerm(id);
+              await refreshData();
+            }}
+            onExportDictionary={async () => {
+              const res = await nomeApi.exportScopedData('dictionary');
+              return res.filePath;
+            }}
+          />
+        )}
+
+        {nav === 'settings' && (
+          <SettingsView
+            settings={settings}
+            permissions={permissions}
+            devices={devices}
+            usageSummary={usageSummary}
+            buildVersion={buildInfo.version}
+            schemaVersion={buildInfo.schemaVersion}
+            platform={buildInfo.platform}
+            arch={buildInfo.arch}
+            onUpdateSettings={async (patch) => {
+              const res = await nomeApi.updateSettings(patch);
+              setSettings(res.settings);
+              await refreshData();
+              return res.shortcutError;
+            }}
+            onSaveProviderKey={async (provider: SpeechProviderId, key: string) => {
+              if (window.nomeDesktop) {
+                await window.nomeDesktop.saveProviderKey(provider, key);
+                await refreshData();
+              }
+            }}
+            onClearProviderKey={async (provider: SpeechProviderId) => {
+              if (window.nomeDesktop) {
+                await window.nomeDesktop.clearProviderKey(provider);
+                await refreshData();
+              }
+            }}
+            onPickFolder={async () => {
+              if (!window.nomeDesktop) return;
+              const res = await window.nomeDesktop.pickFolder();
+              if (!res.canceled && res.url && res.token) {
+                nomeApi.updateConnection({ url: res.url, token: res.token, workspaceRoot: res.workspaceRoot });
+                await refreshData();
+                showToast(`Switched local folder to ${res.workspaceRoot}`);
+              }
+            }}
+            onOpenFolder={async () => {
+              await window.nomeDesktop?.openFolder(settings.workspaceRoot);
+            }}
+            onOpenOsSettings={async (pane) => {
+              await window.nomeDesktop?.openOsSettings(pane);
+            }}
+            onExportData={async (scope) => {
+              const res = await nomeApi.exportScopedData(scope);
+              return res.filePath;
+            }}
+            onRequestScopedDelete={(scope) => setPendingDeleteScope(scope)}
+            onPreviewDiagnostics={async () => {
+              const bundle = await nomeApi.getDiagnostics();
+              return JSON.stringify(bundle, null, 2);
+            }}
+          />
+        )}
+      </main>
+
+      <ConfirmModal
+        open={pendingDeleteScope !== null}
+        title={
+          pendingDeleteScope === 'history'
+            ? 'Delete Local Dictation History?'
+            : pendingDeleteScope === 'dictionary'
+              ? 'Delete Personal Dictionary?'
+              : 'Delete Local Memos?'
+        }
+        description={
+          pendingDeleteScope === 'history'
+            ? `Permanently deletes ${historyItems.length} History row(s) and their search index. Your local .md Memo files stay completely untouched.`
+            : pendingDeleteScope === 'dictionary'
+              ? `Permanently deletes ${dictionaryEntries.length} saved Personal Dictionary term(s). Your local .md Memo files stay untouched.`
+              : 'Permanently deletes local .md Memo files and their search index.'
+        }
+        confirmLabel="Delete Permanently"
+        danger
+        onConfirm={() => void handleConfirmScopedDelete()}
+        onCancel={() => setPendingDeleteScope(null)}
+      />
+    </div>
+  );
+};
