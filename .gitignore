@@ -1,0 +1,27 @@
+# Dependencies
+node_modules/
+
+# Build and packaging outputs
+dist/
+dist-electron/
+release/
+native/macos-helper/.build/
+native/macos-helper/bin/
+native/win-helper/bin/
+native/win-helper/obj/
+
+# Local secrets and runtime user data
+.env
+.env.local
+.env.*.local
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+
+# OS and editor noise
+.DS_Store
+Thumbs.db
+*.log
+coverage/
+.vitest/

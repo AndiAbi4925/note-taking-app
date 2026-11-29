@@ -1,0 +1,45 @@
+{
+  "name": "nome-desktop",
+  "version": "1.0.0",
+  "description": "Nome. Desktop - Open-source system-wide voice dictation and local Markdown Memo workspaces (MIT, zero account, free forever).",
+  "license": "MIT",
+  "author": "Nome. Desktop Contributors",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/AndiAbi4925/note-taking-app.git"
+  },
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev:server": "tsx server/src/index.ts",
+    "dev:renderer": "vite --config app/vite.config.ts",
+    "build:renderer": "vite build --config app/vite.config.ts",
+    "build:electron": "tsc -p tsconfig.electron.json",
+    "build:macos-helper": "bash native/macos-helper/build.sh",
+    "build:all": "npm run build:renderer && npm run build:electron && npm run build:macos-helper",
+    "start": "npm run build:all && electron .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json --noEmit",
+    "pack:mac": "npm run build:all && electron-builder --mac --arm64 --config electron-builder.yml",
+    "pack:win": "npm run build:renderer && npm run build:electron && electron-builder --win --x64 --config electron-builder.yml"
+  },
+  "dependencies": {
+    "lucide-react": "^0.511.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "^4.1.4",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@vitejs/plugin-react": "^4.4.1",
+    "electron": "^36.2.0",
+    "electron-builder": "^26.0.12",
+    "tailwindcss": "^4.1.4",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.2",
+    "vitest": "^3.1.2"
+  }
+}
