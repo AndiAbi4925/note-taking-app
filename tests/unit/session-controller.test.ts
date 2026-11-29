@@ -5,6 +5,7 @@ import {
   NEAR_CAP_MS,
   SessionController
 } from '../../server/src/session/sessionController';
+import { validateShortcutChange } from '../../server/src/session/shortcutValidator';
 
 function makeTarget(overrides?: Partial<TargetSnapshot>): TargetSnapshot {
   return {
@@ -303,5 +304,20 @@ describe('Unit 3: Serial SessionController and Safe Delivery State Machine', () 
     expect(validPastes + heldRecoveries).toBe(500);
     expect(validPastes).toBeGreaterThan(150);
     expect(heldRecoveries).toBeGreaterThan(250);
+  });
+
+  it('rejects system-conflicting shortcuts and preserves previous shortcut (U04)', () => {
+    const conflict = validateShortcutChange('Cmd + Space', 'Fn', 'Fn+Space');
+    expect(conflict.valid).toBe(false);
+    expect(conflict.activeShortcut).toBe('Fn');
+    expect(conflict.conflictReason).toContain('Spotlight');
+
+    const dup = validateShortcutChange('Fn + Space', 'Fn', 'Fn+Space');
+    expect(dup.valid).toBe(false);
+    expect(dup.activeShortcut).toBe('Fn');
+
+    const ok = validateShortcutChange('Ctrl + Option', 'Fn', 'Fn+Space');
+    expect(ok.valid).toBe(true);
+    expect(ok.activeShortcut).toBe('Ctrl + Option');
   });
 });
