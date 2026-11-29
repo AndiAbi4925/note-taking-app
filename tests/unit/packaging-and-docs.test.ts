@@ -34,6 +34,11 @@ describe('Unit 9: Open-Source Packaging, Brand Positioning, and Formatting Gates
     expect(builderCfg).toContain('NomeWinHelper.ps1');
     expect(builderCfg).toContain('target: dmg');
     expect(builderCfg).toContain('target: nsis');
+
+    expect(fs.existsSync(path.join(repoRoot, 'assets/brand/app-icon.png'))).toBe(true);
+    expect(fs.existsSync(path.join(repoRoot, 'app/public/brand/app-icon.png'))).toBe(true);
+    const electronMain = fs.readFileSync(path.join(repoRoot, 'app/electron/main.ts'), 'utf8');
+    expect(electronMain).toContain('app.dock.setIcon');
   });
 
   it('keeps README.md and all UI source files free of em dashes, emojis, and prohibited competitor inspiration claims (D-008, D-013)', () => {

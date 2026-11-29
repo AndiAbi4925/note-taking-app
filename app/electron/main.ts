@@ -61,6 +61,14 @@ function resolveWinHelperPath(): string {
   return path.resolve(__dirname, '../../../native/win-helper/NomeWinHelper.ps1');
 }
 
+function resolveAppIconPath(): string | undefined {
+  const candidates = [
+    path.resolve(__dirname, '../../../dist/brand/app-icon.png'),
+    path.resolve(__dirname, '../../../assets/brand/app-icon.png')
+  ];
+  return candidates.find((p) => fs.existsSync(p));
+}
+
 /**
  * Generates an 18x18 RGBA compact Nome. coral recording orb (#FF5347 with #FFFFFF center dot)
  * for the macOS Menu Bar and Windows System Tray (per Brand Guidelines Section 4.1).
@@ -175,6 +183,7 @@ function showMainWindow(): void {
 }
 
 function createMainWindow(): void {
+  const iconPath = resolveAppIconPath();
   mainWindow = new BrowserWindow({
     width: 1320,
     height: 860,
@@ -182,6 +191,7 @@ function createMainWindow(): void {
     minHeight: 680,
     backgroundColor: '#F8F7F3',
     title: 'Nome. Desktop - Voice & Local Memos',
+    ...(iconPath ? { icon: iconPath } : {}),
     show: false,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -232,7 +242,17 @@ async function bootGateway(workspaceRoot: string, vault: SecretVault): Promise<v
   gateway.service.memos.seedStarterMemoIfEmpty();
 }
 
+app.setName('Nome. Desktop');
+
 app.whenReady().then(async () => {
+  const iconPath = resolveAppIconPath();
+  if (process.platform === 'darwin' && app.dock && iconPath) {
+    const dockImg = nativeImage.createFromPath(iconPath);
+    if (!dockImg.isEmpty()) {
+      app.dock.setIcon(dockImg);
+    }
+  }
+
   const vault = new SecretVault(path.join(app.getPath('userData'), 'keys.enc.json'), safeStorage);
   const nativeBridge = new PlatformNativeBridge({
     macHelperPath: resolveMacHelperPath(),
