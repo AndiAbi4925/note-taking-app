@@ -1,6 +1,6 @@
 # Project Status and Capabilities
 
-- **Current Phase:** Phase 7 Complete (QA Round 2 Verified, DEF-201..DEF-205 Closed, Packages Rebuilt) -> Entering Phase 8 (Final Consultation)
+- **Current Phase:** Phase 8 Complete (User Accepted P0 v1.0.0 - Source-First Release, Next P1: On-Device Whisper)
 - **Last Updated:** 2026-11-30
 - **Repository:** `https://github.com/AndiAbi4925/note-taking-app.git` (local clone at `/Users/andiabi4925/.gemini/antigravity/scratch/note-taking-app`)
 - **Live Brand Reference:** `https://nome-front-end.vercel.app`
@@ -49,4 +49,4 @@
 
 ## Next Step
 
-Deliver the Phase 8 Final Consultation Report with repository/Figma links, PRD status, QA Round 1 & Round 2 results, install/run instructions with unsigned disclosures, and remaining user hardware verification checklist.
+P0 is complete and accepted (`D-015`). Ready for user hardware checks (`T-016`..`T-018`) and future P1 implementation starting with bundled on-device Whisper.

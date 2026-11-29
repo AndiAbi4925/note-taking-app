@@ -12,7 +12,7 @@ Rule for Phase 6 and Phase 7 fixes: every small feature or fix uses at least 5 s
 | Phase 6 feature units completed | 9 of 9 (every unit >= 5 separate commits) |
 | Phase 6 commits | 45 |
 | Phase 7 QA & fix commits | 7 (1 initial QA R2 report + 5 separate fix/test commits + 1 final verification sync) |
-| Total commits (Phases 0 to 7) | 60 (all pushed individually to `origin/main`) |
+| Total commits (Phases 0 to 8) | 61 (all pushed individually to `origin/main`) |
 
 ## Feature and Phase Ledger
 
@@ -33,4 +33,5 @@ Rule for Phase 6 and Phase 7 fixes: every small feature or fix uses at least 5 s
 | Unit 7: Electron Shell, Vault, HUD, Recovery & Onboarding | 5 | `e7ca98d`, `b7272ed`, `526cf06`, `7a8b341`, `42928ec` | OS-encrypted `SecretVault`, main process + tray/menu bar + preload, 8-state `RecordingHud`, `ResultRecoveryCard`, zero-account `OnboardingFlow`, vault tests |
 | Unit 8: Full Nome. Workspaces, Memos & Settings UI | 5 | `0678a73`, `14f4fd6`, `b96de7b`, `2133989`, `38ba56d` | `MemoEditorView` (Action Items/Letterhead), `WorkspacesView` (4 pastels), `HistoryView`, `DictionaryView`, `ConfirmModal`, `SettingsView`, `App.tsx` |
 | Unit 9: Desktop Packaging (macOS + Windows) & README | 5 | `5d62051`, `35ffcb3`, `42d134e`, `3035ce6`, `55f5e55` | `app-icon.png`, `electron-builder.yml`, real macOS `.dmg`/`.zip` + Windows `.zip` builds, Electron smoke harness, GitHub `README.md`, commit ledger |
-| Phase 7 QA Round 2 Report & Defect Fixes (`DEF-201`..`DEF-205`) | 7 | `69f838a`, `ac31262`, `9afe5d4`, `ccf8cf5`, `98ab448`, `52cf9b2`, *final sync* | Initial QA R2 (`Hold`), preflight/soft cap, local profiles API+UI, 16kHz PCM16 `LiveMicRecorder`, cross-app focus lock & blank-draft guard, regression tests, repacked verify |
+| Phase 7 QA Round 2 Report & Defect Fixes (`DEF-201`..`DEF-205`) | 7 | `69f838a`, `ac31262`, `9afe5d4`, `ccf8cf5`, `98ab448`, `52cf9b2`, `fd4f375` | Initial QA R2 (`Hold`), preflight/soft cap, local profiles API+UI, 16kHz PCM16 `LiveMicRecorder`, cross-app focus lock & blank-draft guard, regression tests, repacked verify |
+| Phase 8 Final Acceptance (`D-015`) | 1 | *final commit* | Logged user acceptance, source-first release decision, and P1 on-device Whisper priority |
