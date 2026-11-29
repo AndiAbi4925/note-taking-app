@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import path from 'node:path';
 import {
+  getOsSettingsDeepLink,
   parseTargetSnapshotJson,
   PlatformNativeBridge,
   sanitizePlainTextForInsertion
@@ -81,5 +82,11 @@ describe('Unit 5: Native macOS Swift Helper and Windows UIPI Bridge', () => {
     expect(snap).not.toBeNull();
     expect(snap!.platform).toBe('darwin');
     expect(snap!.pid).toBeGreaterThan(0);
+  });
+
+  it('builds exact macOS and Windows OS permission settings deep links (U02)', () => {
+    expect(getOsSettingsDeepLink('darwin', 'microphone')).toContain('Privacy_Microphone');
+    expect(getOsSettingsDeepLink('darwin', 'accessibility')).toContain('Privacy_Accessibility');
+    expect(getOsSettingsDeepLink('win32', 'microphone')).toBe('ms-settings:privacy-microphone');
   });
 });

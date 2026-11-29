@@ -7,6 +7,21 @@ import type { InsertAttemptResult } from '../../server/src/session/sessionContro
 
 const execFileAsync = promisify(execFile);
 
+export function getOsSettingsDeepLink(
+  platform: NodeJS.Platform,
+  pane: 'microphone' | 'accessibility'
+): string {
+  if (platform === 'darwin') {
+    return pane === 'microphone'
+      ? 'x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone'
+      : 'x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility';
+  }
+  if (platform === 'win32') {
+    return pane === 'microphone' ? 'ms-settings:privacy-microphone' : 'ms-settings:easeofaccess-keyboard';
+  }
+  return '';
+}
+
 export function sanitizePlainTextForInsertion(text: string): string {
   // Never emit carriage returns, newlines, or control bytes that could submit forms or trigger Enter (U13)
   return text.replace(/[\r\n\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, ' ').replace(/\s+/g, ' ').trim();
