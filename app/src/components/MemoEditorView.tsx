@@ -457,20 +457,23 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
           <button
             type="button"
             onClick={() => void handleExport('html')}
-            className="nome-btn-dark w-full inline-flex items-center justify-center gap-2 text-xs cursor-pointer"
+            disabled={!draft.id}
+            className="nome-btn-dark w-full inline-flex items-center justify-center gap-2 text-xs cursor-pointer disabled:opacity-50"
           >
             <FileCode2 size={14} />
             Export Printable HTML / Letterhead
           </button>
 
-          <button
-            type="button"
-            onClick={() => void onDelete(draft.id)}
-            className="nome-btn-danger w-full inline-flex items-center justify-center gap-2 text-xs cursor-pointer"
-          >
-            <Trash2 size={14} />
-            Delete Local Memo (.md)
-          </button>
+          {draft.id && (
+            <button
+              type="button"
+              onClick={() => void onDelete(draft.id)}
+              className="nome-btn-danger w-full inline-flex items-center justify-center gap-2 text-xs cursor-pointer"
+            >
+              <Trash2 size={14} />
+              Delete Local Memo (.md)
+            </button>
+          )}
         </aside>
       </div>
     </div>

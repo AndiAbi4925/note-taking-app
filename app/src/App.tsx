@@ -19,9 +19,12 @@ import type {
   PermissionStatus,
   RecoveryPayload,
   SpeechProviderId,
+  TargetSnapshot,
   WorkspaceSummary
 } from '../../shared/types';
 import { NOME_BRAND } from '../../shared/brand';
+import { evaluatePreflightTarget, revalidateTargetForInsertion } from '../../server/src/session/focusGuard';
+import { LiveMicRecorder } from './lib/audioCapture';
 import { nomeApi } from './lib/api';
 import { RecordingHud } from './components/RecordingHud';
 import { ResultRecoveryCard } from './components/ResultRecoveryCard';
@@ -80,9 +83,13 @@ export const App: React.FC = () => {
   const [toast, setToast] = useState<string | null>(null);
 
   const [pendingDeleteScope, setPendingDeleteScope] = useState<'history' | 'dictionary' | 'memos' | null>(null);
+  const [profiles, setProfiles] = useState<Array<{ id: string; name: string; workspaceRoot: string }>>([]);
 
   const timerRef = useRef<number | null>(null);
   const recordingStartRef = useRef<number>(0);
+  const recorderRef = useRef<LiveMicRecorder | null>(null);
+  const lockedTargetRef = useRef<TargetSnapshot | null>(null);
+  const externalTriggerRef = useRef<boolean>(false);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -90,7 +97,7 @@ export const App: React.FC = () => {
   }, []);
 
   const refreshData = useCallback(async () => {
-    const [wsList, memoList, histList, dictList, usage, stg] = await Promise.all([
+    const [wsList, memoList, histList, dictList, usage, stg, profRes] = await Promise.all([
       nomeApi.listWorkspaces(),
       nomeApi.listMemos({
         workspace: selectedWorkspace ?? undefined,
@@ -100,7 +107,8 @@ export const App: React.FC = () => {
       nomeApi.listHistory(historySearch || undefined),
       nomeApi.listDictionary(dictSearch || undefined),
       nomeApi.getUsageSummary(),
-      nomeApi.getSettings()
+      nomeApi.getSettings(),
+      nomeApi.listProfiles()
     ]);
     setWorkspaces(wsList);
     setMemos(memoList);
@@ -108,6 +116,7 @@ export const App: React.FC = () => {
     setDictionaryEntries(dictList);
     setUsageSummary(usage);
     setSettings(stg);
+    setProfiles(profRes.profiles);
   }, [selectedWorkspace, memoStatusFilter, memoSearch, historySearch, dictSearch]);
 
   const boot = useCallback(async () => {
@@ -159,11 +168,11 @@ export const App: React.FC = () => {
         void handleCreateMemo(workspaces[0]?.slug ?? 'weekly-team-sync');
       }
     });
-    const unsubDict = window.nomeDesktop.onGlobalDictateTrigger(() => {
+    const unsubDict = window.nomeDesktop.onGlobalDictateTrigger((payload) => {
       if (hudState === 'Listening' || hudState === 'NearCap') {
         void finishDictation();
       } else {
-        startDictation();
+        void startDictation(payload.trigger === 'hotkey');
       }
     });
     return () => {
@@ -190,9 +199,53 @@ export const App: React.FC = () => {
     }
   };
 
-  const startDictation = () => {
+  const startDictation = async (fromExternalHotkey = false) => {
     if (hudState === 'Listening' || hudState === 'Processing') return;
     setRecovery(null);
+
+    // DEF-201 / DEF-202: Run engine preflight (offline cloud, missing BYO key, voluntary soft cap) before opening mic
+    const provider = settings?.provider ?? 'local';
+    const preflight = await nomeApi.checkPreflight({
+      provider,
+      clientOffline: typeof navigator !== 'undefined' && navigator.onLine === false
+    });
+    if (!preflight.ok) {
+      setHudState(preflight.code === 'OFFLINE_CLOUD_PROVIDER' ? 'OfflineOrError' : 'Blocked');
+      setHudMessage(preflight.message ?? 'Speech engine preflight blocked recording.');
+      return;
+    }
+
+    // DEF-203: Capture and lock TargetSnapshot at start when triggered externally
+    externalTriggerRef.current = fromExternalHotkey;
+    lockedTargetRef.current =
+      fromExternalHotkey && window.nomeDesktop ? await window.nomeDesktop.captureTargetSnapshot() : null;
+    const targetCheck = evaluatePreflightTarget(lockedTargetRef.current);
+    if (!targetCheck.allowRecording) {
+      setHudState('Blocked');
+      setHudMessage(targetCheck.explanation ?? 'Secure field blocked.');
+      return;
+    }
+
+    // DEF-201: Capture real 16kHz PCM16 microphone audio when using live ASR providers
+    if (provider !== 'local') {
+      const rec = new LiveMicRecorder();
+      try {
+        const started = await rec.start({
+          deviceId: settings?.selectedMicId,
+          onRms: (rms) => setRmsLevel(Math.min(1, rms * 5)),
+          onDisconnected: (partialClip) => {
+            stopTimer();
+            void finishDictation(undefined, partialClip.pcm16Base64, true);
+          }
+        });
+        recorderRef.current = started ? rec : null;
+      } catch {
+        setHudState('Blocked');
+        setHudMessage('Microphone permission denied or unavailable.');
+        return;
+      }
+    }
+
     setElapsedSec(0);
     setHudState('Listening');
     setHudMessage('Listening...');
@@ -201,7 +254,9 @@ export const App: React.FC = () => {
     timerRef.current = window.setInterval(() => {
       const sec = Math.floor((Date.now() - recordingStartRef.current) / 1000);
       setElapsedSec(sec);
-      setRmsLevel(0.35 + ((sec * 17) % 10) * 0.06);
+      if (!recorderRef.current) {
+        setRmsLevel(0.35 + ((sec * 17) % 10) * 0.06);
+      }
       if (sec >= 300) {
         void finishDictation();
       } else if (sec >= 270) {
@@ -213,28 +268,89 @@ export const App: React.FC = () => {
 
   const cancelDictation = () => {
     stopTimer();
+    recorderRef.current?.cancel();
+    recorderRef.current = null;
+    lockedTargetRef.current = null;
+    externalTriggerRef.current = false;
     setElapsedSec(0);
     setHudState('Ready');
     setHudMessage('Dictation cancelled');
     window.setTimeout(() => setHudMessage('Ready to dictate'), 1800);
   };
 
-  const finishDictation = async (overrideText?: string) => {
+  const finishDictation = async (overrideText?: string, overridePcm16Base64?: string, partial = false) => {
     stopTimer();
+    let capturedBase64 = overridePcm16Base64;
+    if (!capturedBase64 && recorderRef.current) {
+      const clip = recorderRef.current.stop();
+      recorderRef.current = null;
+      capturedBase64 = clip.pcm16Base64;
+    }
+
     const durationMs = Math.max(600, Date.now() - recordingStartRef.current);
+    const provider = settings?.provider ?? 'local';
     setHudState('Processing');
     setHudMessage('Cleaning up text...');
     try {
       const result = await nomeApi.transcribe({
-        simulatedTranscript: overrideText ?? quickDraftText,
+        simulatedTranscript: provider === 'local' ? overrideText ?? quickDraftText : undefined,
+        pcm16Base64: capturedBase64,
         durationMs,
         mode: settings?.mode ?? 'clean',
         language: settings?.language ?? 'en',
-        provider: settings?.provider ?? 'local',
-        targetApp: 'Nome. Desktop'
+        provider,
+        targetApp: lockedTargetRef.current?.appName ?? 'Nome. Desktop'
       });
 
       await refreshData();
+
+      // DEF-203: Fail-closed focus revalidation + safe Enter-free plain-text insert for external hotkey sessions
+      if (
+        externalTriggerRef.current &&
+        window.nomeDesktop &&
+        result.deliveryEligibility === 'auto_insert' &&
+        !partial
+      ) {
+        const currentTarget = await window.nomeDesktop.captureTargetSnapshot();
+        const focusDecision = revalidateTargetForInsertion(lockedTargetRef.current, currentTarget);
+        if (focusDecision.allowAutoInsert && currentTarget) {
+          const insertRes = await window.nomeDesktop.insertPlainText(result.selectedText);
+          if (insertRes.status === 'inserted') {
+            setHudState('Inserted');
+            setHudMessage(`Inserted into ${currentTarget.appName}`);
+            lockedTargetRef.current = null;
+            externalTriggerRef.current = false;
+            window.setTimeout(() => {
+              setHudState('Ready');
+              setHudMessage('Ready to dictate');
+            }, 2000);
+            return;
+          }
+          setRecovery({
+            sessionId: result.sessionId,
+            reason: insertRes.status === 'ambiguous' ? 'AmbiguousPaste' : 'InsertFailed',
+            headline: 'Direct insertion did not complete. Your text is held safely here.',
+            explanation: insertRes.detail ?? 'Copy your text or save directly to a local Memo.',
+            result,
+            canRetryFromRam: false
+          });
+          setHudState('Ready');
+          setHudMessage('Held in private Result Card');
+          return;
+        }
+        setRecovery({
+          sessionId: result.sessionId,
+          reason: focusDecision.reason ?? 'FocusChanged',
+          headline: focusDecision.headline ?? 'Focus moved while you were speaking.',
+          explanation: focusDecision.explanation ?? 'Neither app was modified. Copy or save safely below.',
+          result,
+          canRetryFromRam: false
+        });
+        setHudState('Ready');
+        setHudMessage('Held in private Result Card');
+        return;
+      }
+
       setHudState('Inserted');
       setHudMessage(
         result.deliveryEligibility === 'review_required'
@@ -244,7 +360,7 @@ export const App: React.FC = () => {
 
       setRecovery({
         sessionId: result.sessionId,
-        reason: result.safetyFlags.length > 0 ? 'FactWarning' : 'NoTarget',
+        reason: result.safetyFlags.length > 0 ? 'FactWarning' : partial ? 'LowConfidenceOrPartial' : 'NoTarget',
         headline:
           result.safetyFlags.length > 0
             ? 'Critical facts changed during cleanup. Review before copying.'
@@ -264,15 +380,47 @@ export const App: React.FC = () => {
     } catch (err) {
       setHudState('OfflineOrError');
       setHudMessage(err instanceof Error ? err.message : 'Speech engine error');
+    } finally {
+      lockedTargetRef.current = null;
+      externalTriggerRef.current = false;
     }
   };
 
+  // DEF-204 (U20): Opening a blank New Memo stays in memory until the user types or saves (0 blank files on disk)
   const handleCreateMemo = async (workspaceSlug: string, initialBody = '', initialTitle = '') => {
+    if (!initialBody.trim() && !initialTitle.trim()) {
+      const now = new Date().toISOString();
+      setActiveMemo({
+        id: '',
+        type: 'memo',
+        workspace: workspaceSlug,
+        title: '',
+        status: 'draft',
+        meetingDate: now.slice(0, 10),
+        meetingTime: '',
+        meetingEndTime: '',
+        location: '',
+        leaderName: '',
+        notetakerName: '',
+        agenda: '',
+        attendees: [],
+        actionItems: [],
+        includeLetter: false,
+        letter: null,
+        bodyMarkdown: '',
+        version: 0,
+        createdAt: now,
+        updatedAt: now
+      });
+      setNav('workspaces');
+      return;
+    }
+
     const saved = await nomeApi.saveMemo({
       workspace: workspaceSlug,
-      title: initialTitle || 'Untitled Memo',
+      title: initialTitle || 'Voice Dictation Memo',
       status: 'draft',
-      bodyMarkdown: initialBody || 'Dictate or write your notes here.'
+      bodyMarkdown: initialBody
     });
     if (saved) {
       await refreshData();
@@ -507,7 +655,7 @@ export const App: React.FC = () => {
                 <div className="flex flex-wrap items-center gap-2.5 pt-1">
                   <button
                     type="button"
-                    onClick={() => (hudState === 'Listening' ? void finishDictation() : startDictation())}
+                    onClick={() => (hudState === 'Listening' ? void finishDictation() : void startDictation(false))}
                     className="nome-btn-primary inline-flex items-center gap-2 text-sm cursor-pointer"
                   >
                     <Mic size={15} />
@@ -716,6 +864,12 @@ export const App: React.FC = () => {
             schemaVersion={buildInfo.schemaVersion}
             platform={buildInfo.platform}
             arch={buildInfo.arch}
+            profiles={profiles}
+            onCreateProfile={async (name) => {
+              await nomeApi.createProfile(name);
+              await refreshData();
+              showToast(`Created isolated local profile "${name}".`);
+            }}
             onUpdateSettings={async (patch) => {
               const res = await nomeApi.updateSettings(patch);
               setSettings(res.settings);
