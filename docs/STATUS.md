@@ -1,7 +1,7 @@
 # Project Status and Capabilities
 
-- **Current Phase:** Phase 2 (PRD and User Flows) - authoring `docs/PRD.md` and `docs/USER_FLOWS.md` based on approved open-source local-first `Nome.` direction (D-007 to D-011)
-- **Last Updated:** 2026-11-29
+- **Current Phase:** Phase 3 (Figma Design) - all 12 pages complete in `UnF5IeoOowUlXrVBBsOdr3`, Checkpoint 2 review ready
+- **Last Updated:** 2026-11-30
 - **Repository:** `https://github.com/AndiAbi4925/note-taking-app.git` (local clone at `/Users/andiabi4925/.gemini/antigravity/scratch/note-taking-app`)
 - **Live Brand Reference:** `https://nome-front-end.vercel.app`
 
@@ -49,4 +49,4 @@
 
 ## Next Step
 
-Verify initial GitHub push, then execute Phase 1 (independent market and technical research, full Nome. brand audit, and 3 integration concepts for user selection).
+Wait for user Checkpoint 2 review on the completed 12-page Figma file (`UnF5IeoOowUlXrVBBsOdr3`), then execute Phase 4 (QA Round 1 using `QAtestingskill.md`), Phase 5 (QA Round 1 fixes), Phase 6 (P0 development with strict 5-commit-per-feature continuous push discipline), Phase 7 (QA Round 2 + fixes), and Phase 8 (Final Report).
