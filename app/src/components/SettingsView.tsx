@@ -28,6 +28,8 @@ interface SettingsViewProps {
   arch: string;
   profiles?: Array<{ id: string; name: string; workspaceRoot: string }>;
   onCreateProfile?: (name: string) => Promise<void>;
+  onSwitchProfile?: (profileId: string, workspaceRoot: string) => Promise<void>;
+  onToggleLaunchAtLogin?: (enabled: boolean) => Promise<void>;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<string | undefined>;
   onSaveProviderKey: (provider: SpeechProviderId, key: string) => Promise<void>;
   onClearProviderKey: (provider: SpeechProviderId) => Promise<void>;
@@ -85,6 +87,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   arch,
   profiles = [],
   onCreateProfile,
+  onSwitchProfile,
+  onToggleLaunchAtLogin,
   onUpdateSettings,
   onSaveProviderKey,
   onClearProviderKey,
@@ -115,6 +119,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   const activeProviderMeta = PROVIDERS.find((p) => p.id === settings.provider) ?? PROVIDERS[0];
   const effectiveMicId = resolveSelectedMicId(settings.selectedMicId, devices);
+
+  useEffect(() => {
+    setPttInput(settings.pushToTalkShortcut);
+    setHfInput(settings.handsFreeShortcut);
+    setSoftCapInput(settings.softCapMinutes !== null ? String(settings.softCapMinutes) : '');
+  }, [settings.pushToTalkShortcut, settings.handsFreeShortcut, settings.softCapMinutes, settings.profileId]);
 
   const stopMicTest = () => {
     micRecorderRef.current?.cancel();
@@ -396,6 +406,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               className="h-4 w-4 accent-[#D4382D]"
             />
           </label>
+
+          <label className="flex items-center justify-between gap-3 text-xs font-bold text-black cursor-pointer">
+            <span>Launch Nome. Desktop at Login</span>
+            <input
+              type="checkbox"
+              checked={settings.launchAtLogin}
+              onChange={(e) =>
+                void (onToggleLaunchAtLogin
+                  ? onToggleLaunchAtLogin(e.target.checked)
+                  : onUpdateSettings({ launchAtLogin: e.target.checked }))
+              }
+              className="h-4 w-4 accent-[#D4382D]"
+            />
+          </label>
         </section>
 
         <section className="nome-card p-5 space-y-4">
@@ -584,18 +608,25 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             Local Profiles (Zero Account &bull; Strict Data Isolation)
           </div>
           <div className="flex flex-wrap gap-2">
-            {profiles.map((prof) => (
-              <span
-                key={prof.id}
-                className={`rounded-full px-3 py-1 font-mono text-xs ${
-                  prof.id === settings.profileId
-                    ? 'bg-black text-white font-bold'
-                    : 'bg-white border border-[#D9D9D9] text-[#666666]'
-                }`}
-              >
-                {prof.name} ({prof.id})
-              </span>
-            ))}
+            {profiles.map((prof) => {
+              const active = prof.id === settings.profileId;
+              return (
+                <button
+                  key={prof.id}
+                  type="button"
+                  aria-pressed={active}
+                  disabled={active || !onSwitchProfile}
+                  onClick={() => void onSwitchProfile?.(prof.id, prof.workspaceRoot)}
+                  className={`rounded-full px-3 py-1 font-mono text-xs transition-colors ${
+                    active
+                      ? 'bg-black text-white font-bold cursor-default'
+                      : 'bg-white border border-[#D9D9D9] text-[#666666] hover:border-black hover:text-black cursor-pointer'
+                  }`}
+                >
+                  {prof.name} ({prof.id}){active ? ' • Active' : ''}
+                </button>
+              );
+            })}
           </div>
           {onCreateProfile && (
             <div className="flex flex-wrap gap-2 pt-1">

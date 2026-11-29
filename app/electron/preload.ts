@@ -23,6 +23,14 @@ export interface NomeDesktopBridge {
   saveProviderKey: (provider: SpeechProviderId, key: string) => Promise<{ ok: boolean; hasKey: boolean }>;
   clearProviderKey: (provider: SpeechProviderId) => Promise<{ ok: boolean }>;
   toggleShortcutsPaused: () => Promise<{ shortcutsPaused: boolean }>;
+  syncShortcuts: (ptt: string, handsFree: string) => Promise<{ ok: boolean; registeredAccelerator: string }>;
+  switchProfile: (profileId: string, workspaceRoot: string) => Promise<{
+    ok: boolean;
+    profileId: string;
+    workspaceRoot: string;
+    url: string;
+    token: string;
+  }>;
   setLaunchAtLogin: (enabled: boolean) => Promise<{ ok: boolean }>;
   onGlobalDictateTrigger: (cb: (payload: { trigger: string }) => void) => () => void;
   onNavigate: (cb: (target: string) => void) => () => void;
@@ -43,6 +51,8 @@ const api: NomeDesktopBridge = {
   saveProviderKey: (provider, key) => ipcRenderer.invoke('nome:save-provider-key', provider, key),
   clearProviderKey: (provider) => ipcRenderer.invoke('nome:clear-provider-key', provider),
   toggleShortcutsPaused: () => ipcRenderer.invoke('nome:toggle-shortcuts-paused'),
+  syncShortcuts: (ptt, handsFree) => ipcRenderer.invoke('nome:sync-shortcuts', ptt, handsFree),
+  switchProfile: (profileId, workspaceRoot) => ipcRenderer.invoke('nome:switch-profile', profileId, workspaceRoot),
   setLaunchAtLogin: (enabled) => ipcRenderer.invoke('nome:set-launch-at-login', enabled),
   onGlobalDictateTrigger: (cb) => {
     const listener = (_e: Electron.IpcRendererEvent, payload: { trigger: string }) => cb(payload);

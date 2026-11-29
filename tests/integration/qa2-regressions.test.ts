@@ -10,7 +10,7 @@ import {
   uint8ToBase64
 } from '../../app/src/lib/audioCapture';
 import { evaluatePreflightTarget, revalidateTargetForInsertion } from '../../server/src/session/focusGuard';
-import { encodePcm16ToWav } from '../../server/src/speech/providers';
+import { encodePcm16ToWav, transcribeRawWithProvider } from '../../server/src/speech/providers';
 
 const cleanups: Array<() => Promise<void>> = [];
 
@@ -161,22 +161,74 @@ describe('Phase 7 QA Round 2 Regression Verification (DEF-201..DEF-205)', () => 
     expect(fs.readdirSync(path.join(root, 'idea-exploration'))).toHaveLength(0);
   });
 
-  it('DEF-205: exposes GET and POST /api/v1/profiles for account-free isolated local profiles (U28)', async () => {
+  it('DEF-205: exposes GET, POST, and switch /api/v1/profiles with strict isolated folders and data (U28)', async () => {
     const { gw } = await bootTempGateway(false);
     const headers = { 'X-Nome-Session-Token': gw.token, 'Content-Type': 'application/json' };
 
-    const created = await fetch(`${gw.url}/api/v1/profiles`, {
+    await fetch(`${gw.url}/api/v1/memos`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ workspace: 'weekly-team-sync', title: 'Personal Secret', bodyMarkdown: 'DefaultOnlyToken' })
+    });
+
+    const createdRes = await fetch(`${gw.url}/api/v1/profiles`, {
       method: 'POST',
       headers,
       body: JSON.stringify({ name: 'Campus QA' })
     });
-    expect(created.status).toBe(201);
-
-    const listed = (await (await fetch(`${gw.url}/api/v1/profiles`, { headers })).json()) as {
-      activeProfileId: string;
-      profiles: Array<{ id: string; name: string }>;
+    expect(createdRes.status).toBe(201);
+    const createdBody = (await createdRes.json()) as {
+      profile: { id: string; workspaceRoot: string };
     };
-    expect(listed.activeProfileId).toBe('default');
-    expect(listed.profiles.map((p) => p.id)).toContain('campus-qa');
+    cleanups.push(async () => {
+      fs.rmSync(createdBody.profile.workspaceRoot, { recursive: true, force: true });
+    });
+
+    const switched = (await (
+      await fetch(`${gw.url}/api/v1/profiles/switch`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ profileId: 'campus-qa' })
+      })
+    ).json()) as { activeProfileId: string; workspaceRoot: string };
+    expect(switched.activeProfileId).toBe('campus-qa');
+
+    const campusMemos = (await (await fetch(`${gw.url}/api/v1/memos`, { headers })).json()) as {
+      memos: Array<{ title: string }>;
+    };
+    expect(campusMemos.memos).toHaveLength(0);
+
+    await fetch(`${gw.url}/api/v1/memos`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ workspace: 'reviews-reports', title: 'Campus Note', bodyMarkdown: 'CampusOnlyToken' })
+    });
+
+    await fetch(`${gw.url}/api/v1/profiles/switch`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ profileId: 'default' })
+    });
+
+    const defaultMemos = (await (await fetch(`${gw.url}/api/v1/memos`, { headers })).json()) as {
+      memos: Array<{ title: string }>;
+    };
+    expect(defaultMemos.memos.map((m) => m.title)).toEqual(['Personal Secret']);
+  });
+
+  it('returns actionable WHISPER_HTTP_UNREACHABLE error when local whisper server is offline', async () => {
+    await expect(
+      transcribeRawWithProvider({
+        sessionId: 'ses-whisper-down',
+        provider: 'whisper_http',
+        durationMs: 1000,
+        mode: 'clean',
+        language: 'en',
+        whisperHttpUrl: 'http://127.0.0.1:1/inference',
+        fetchImpl: async () => {
+          throw new Error('connect ECONNREFUSED');
+        }
+      })
+    ).rejects.toThrow(/WHISPER_HTTP_UNREACHABLE/);
   });
 });

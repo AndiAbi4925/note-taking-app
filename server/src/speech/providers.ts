@@ -144,7 +144,14 @@ export async function transcribeRawWithProvider(
     if (payloadMeta.boundedDictionaryTerms.length > 0) {
       form.append('prompt', payloadMeta.boundedDictionaryTerms.join(', '));
     }
-    const res = await fetcher(endpoint, { method: 'POST', body: form });
+    let res: Response;
+    try {
+      res = await fetcher(endpoint, { method: 'POST', body: form });
+    } catch {
+      throw new Error(
+        `WHISPER_HTTP_UNREACHABLE: Cannot reach Local Whisper HTTP server at ${endpoint}. Start whisper-server or switch to Local Engine.`
+      );
+    }
     if (!res.ok) throw new Error(`Local Whisper HTTP failed with status ${res.status}`);
     const data = (await res.json()) as { text?: string };
     return {

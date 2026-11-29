@@ -266,6 +266,17 @@ describe('Unit 2: Local Markdown User Files, SQLite FTS5 Index, and Migrations',
     ).toBe('Please send the revised deck to Dara on Friday');
 
     expect(deriveMemoTitleFromText('   ')).toBe('Voice Dictation Memo');
+
+    // Regression: blank draft UI passes id: "" on first save; repository must generate a real Doc ID
+    const fromEmptyId = repo.saveMemo({
+      id: '',
+      workspace: 'weekly-team-sync',
+      title: 'Draft With Empty String Id',
+      bodyMarkdown: 'Real content'
+    });
+    expect(fromEmptyId).not.toBeNull();
+    expect(fromEmptyId!.id).toMatch(/^MMO-\d{4}-\d{3}$/);
+    expect(fs.existsSync(fromEmptyId!.filePath!)).toBe(true);
     db.close();
   });
 });

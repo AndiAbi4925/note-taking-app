@@ -211,6 +211,24 @@ class NomeApiClient {
     });
   }
 
+  public async switchProfile(profileId: string, workspaceRoot = '') {
+    if (window.nomeDesktop) {
+      const res = await window.nomeDesktop.switchProfile(profileId, workspaceRoot);
+      this.updateConnection({ url: res.url, token: res.token, workspaceRoot: res.workspaceRoot });
+      return { activeProfileId: res.profileId, workspaceRoot: res.workspaceRoot };
+    }
+    const res = await this.request<{
+      activeProfileId: string;
+      workspaceRoot: string;
+      profiles: Array<{ id: string; name: string; workspaceRoot: string; createdAt: string }>;
+    }>('/api/v1/profiles/switch', {
+      method: 'POST',
+      body: JSON.stringify({ profileId })
+    });
+    this.updateConnection({ workspaceRoot: res.workspaceRoot });
+    return { activeProfileId: res.activeProfileId, workspaceRoot: res.workspaceRoot };
+  }
+
   public async transcribe(params: {
     simulatedTranscript?: string;
     pcm16Base64?: string;

@@ -28,6 +28,8 @@ let shortcutsPaused = false;
 let isQuitting = false;
 let activeProfileId = 'default';
 let currentWorkspaceRoot = path.join(os.homedir(), 'Documents', 'Nome');
+let currentPttLabel = process.platform === 'win32' ? 'Ctrl+Win' : 'Fn';
+let currentAccelerator = process.platform === 'darwin' ? 'CommandOrControl+Shift+Space' : 'Control+Alt+Space';
 
 function getConfigPath(): string {
   return path.join(app.getPath('userData'), 'nome-bootstrap.json');
@@ -107,23 +109,54 @@ function createTrayOrbIcon(): Electron.NativeImage {
   return nativeImage.createFromBuffer(buf, { width: size, height: size });
 }
 
-function registerGlobalShortcuts(): void {
+function toElectronAccelerator(rawShortcut: string): string {
+  const defaultAccel = process.platform === 'darwin' ? 'CommandOrControl+Shift+Space' : 'Control+Alt+Space';
+  const cleaned = rawShortcut.trim();
+  if (!cleaned || /^fn(\+space)?$/i.test(cleaned) || /^ctrl\+win(\+space)?$/i.test(cleaned)) {
+    return defaultAccel;
+  }
+  const normalized = cleaned
+    .replace(/\bCmd\b/gi, 'CommandOrControl')
+    .replace(/\bCommand\b/gi, 'CommandOrControl')
+    .replace(/\bCtrl\b/gi, 'Control')
+    .replace(/\bOption\b/gi, 'Alt')
+    .replace(/\bOpt\b/gi, 'Alt')
+    .replace(/\bWin\b/gi, 'Super');
+  return normalized.includes('+') ? normalized : defaultAccel;
+}
+
+function registerGlobalShortcuts(): string {
   globalShortcut.unregisterAll();
-  if (shortcutsPaused) return;
-  // Register cross-platform fallback accelerator safely (Electron cannot register bare Fn key globally)
-  const accel = process.platform === 'darwin' ? 'CommandOrControl+Shift+Space' : 'Control+Alt+Space';
+  if (shortcutsPaused) return '';
+  const fallbackAccel = process.platform === 'darwin' ? 'CommandOrControl+Shift+Space' : 'Control+Alt+Space';
+  const targetAccel = currentAccelerator || fallbackAccel;
   try {
-    globalShortcut.register(accel, () => {
+    const ok = globalShortcut.register(targetAccel, () => {
       mainWindow?.webContents.send('nome:global-dictate-trigger', { trigger: 'hotkey' });
     });
+    if (ok) return targetAccel;
   } catch {
-    // Non-fatal if OS rejects global shortcut
+    // Fall back to default cross-platform accelerator
   }
+  if (targetAccel !== fallbackAccel) {
+    try {
+      const ok = globalShortcut.register(fallbackAccel, () => {
+        mainWindow?.webContents.send('nome:global-dictate-trigger', { trigger: 'hotkey' });
+      });
+      if (ok) return fallbackAccel;
+    } catch {
+      // Non-fatal if OS rejects global shortcut
+    }
+  }
+  return '';
 }
 
 function updateTrayMenu(): void {
   if (!tray) return;
-  const pttLabel = process.platform === 'win32' ? 'Ctrl+Win' : 'Fn / Cmd+Shift+Space';
+  const pttLabel =
+    currentPttLabel && currentAccelerator && !currentPttLabel.includes(currentAccelerator)
+      ? `${currentPttLabel} / ${currentAccelerator.replace('CommandOrControl', 'Cmd')}`
+      : currentPttLabel || (process.platform === 'win32' ? 'Ctrl+Win' : 'Fn / Cmd+Shift+Space');
   const menu = Menu.buildFromTemplate([
     { label: 'Nome. Voice - Ready', enabled: false },
     { type: 'separator' },
@@ -317,6 +350,11 @@ app.whenReady().then(async () => {
   });
 
   await bootGateway(loadBootstrapRoot(), vault);
+  const initialStg = gateway?.service.getSettings();
+  if (initialStg) {
+    currentPttLabel = initialStg.pushToTalkShortcut;
+    currentAccelerator = toElectronAccelerator(currentPttLabel);
+  }
 
   tray = new Tray(createTrayOrbIcon());
   tray.setToolTip('Nome. Desktop - Voice & Local Memos');
@@ -427,6 +465,35 @@ app.whenReady().then(async () => {
     registerGlobalShortcuts();
     updateTrayMenu();
     return { shortcutsPaused };
+  });
+
+  ipcMain.handle('nome:sync-shortcuts', (_e, ptt: string, _handsFree: string) => {
+    currentPttLabel = ptt?.trim() || currentPttLabel;
+    currentAccelerator = toElectronAccelerator(currentPttLabel);
+    const registeredAccelerator = registerGlobalShortcuts();
+    updateTrayMenu();
+    return { ok: Boolean(registeredAccelerator) || shortcutsPaused, registeredAccelerator };
+  });
+
+  ipcMain.handle('nome:switch-profile', (_e, profileId: string) => {
+    if (!gateway) {
+      throw new Error('Gateway not ready');
+    }
+    const switched = gateway.service.switchProfile(profileId);
+    activeProfileId = switched.id;
+    currentWorkspaceRoot = switched.workspaceRoot;
+    const stg = gateway.service.getSettings();
+    currentPttLabel = stg.pushToTalkShortcut;
+    currentAccelerator = toElectronAccelerator(currentPttLabel);
+    registerGlobalShortcuts();
+    updateTrayMenu();
+    return {
+      ok: true,
+      profileId: switched.id,
+      workspaceRoot: switched.workspaceRoot,
+      url: gateway.url,
+      token: gateway.token
+    };
   });
 
   ipcMain.handle('nome:set-launch-at-login', (_e, enabled: boolean) => {

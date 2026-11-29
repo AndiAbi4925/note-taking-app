@@ -39,13 +39,13 @@ export interface RunningGateway {
 
 export class NomeLocalService {
   public readonly db: NomeDatabase;
-  public readonly memos: MemoRepository;
-  public readonly dictionary: DictionaryRepository;
-  public readonly history: HistoryRepository;
+  public memos: MemoRepository;
+  public dictionary: DictionaryRepository;
+  public history: HistoryRepository;
   public readonly usage: UsageLedger;
   public readonly diagnostics: DiagnosticsLogger;
-  public readonly profileId: string;
-  public readonly workspaceRoot: string;
+  public profileId: string;
+  public workspaceRoot: string;
   public readonly buildVersion: string;
   private readonly getProviderApiKey: (provider: SpeechProviderId) => string | null;
 
@@ -65,6 +65,19 @@ export class NomeLocalService {
     this.history = new HistoryRepository(this.db, this.profileId);
     this.usage = new UsageLedger(this.db);
     this.diagnostics = new DiagnosticsLogger(this.buildVersion, path.join(metaDir, 'diagnostics.jsonl'));
+  }
+
+  public switchProfile(targetProfileId: string): { id: string; name: string; workspaceRoot: string } {
+    const profile = this.db.listProfiles().find((p) => p.id === targetProfileId);
+    if (!profile) {
+      throw new Error(`PROFILE_NOT_FOUND: Profile "${targetProfileId}" does not exist.`);
+    }
+    this.profileId = profile.id;
+    this.workspaceRoot = profile.workspaceRoot;
+    this.memos = new MemoRepository(this.db, this.profileId, this.workspaceRoot);
+    this.dictionary = new DictionaryRepository(this.db, this.profileId);
+    this.history = new HistoryRepository(this.db, this.profileId);
+    return profile;
   }
 
   public getSettings(): AppSettings {
@@ -287,10 +300,33 @@ export async function startLocalGateway(opts: GatewayOptions): Promise<RunningGa
           .toLowerCase()
           .replace(/[^a-z0-9]+/g, '-')
           .replace(/^-+|-+$/g, '') || `profile-${Date.now()}`;
-        const profileRoot = path.join(path.dirname(service.workspaceRoot), `Nome-${slug}`);
+        const defaultRoot = service.db.listProfiles()[0]?.workspaceRoot ?? service.workspaceRoot;
+        const profileRoot = path.join(path.dirname(defaultRoot), `${path.basename(defaultRoot)}-${slug}`);
         service.db.ensureProfile(slug, rawName, profileRoot);
+        // Secondary local profiles inherit completed onboarding so switching profiles opens directly into the app
+        service.db.db
+          .prepare(
+            `INSERT OR IGNORE INTO settings (profile_id, key, value_json) VALUES (?, 'onboardingCompleted', 'true')`
+          )
+          .run(slug);
         sendJson(res, 201, {
           profile: service.db.listProfiles().find((p) => p.id === slug),
+          profiles: service.db.listProfiles()
+        });
+        return;
+      }
+
+      if (method === 'POST' && url.pathname === '/api/v1/profiles/switch') {
+        const body = await readJsonBody(req);
+        const targetId = String(body.profileId ?? '').trim();
+        if (!targetId) {
+          sendJson(res, 400, { error: 'profileId is required.' });
+          return;
+        }
+        const active = service.switchProfile(targetId);
+        sendJson(res, 200, {
+          activeProfileId: active.id,
+          workspaceRoot: active.workspaceRoot,
           profiles: service.db.listProfiles()
         });
         return;

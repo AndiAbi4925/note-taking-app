@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Copy, FilePlus2, RotateCcw, X } from 'lucide-react';
 import type { RecoveryPayload, RecoveryReason, WorkspaceSummary } from '../../../shared/types';
 
@@ -33,8 +33,14 @@ export const ResultRecoveryCard: React.FC<ResultRecoveryCardProps> = ({
   onDismiss
 }) => {
   const [showRaw, setShowRaw] = useState(false);
-  const [selectedWs, setSelectedWs] = useState(workspaces[0]?.slug ?? 'idea-exploration');
+  const [selectedWs, setSelectedWs] = useState(workspaces[0]?.slug ?? 'weekly-team-sync');
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (workspaces.length > 0 && !workspaces.some((w) => w.slug === selectedWs)) {
+      setSelectedWs(workspaces[0].slug);
+    }
+  }, [workspaces, selectedWs]);
 
   const badge = REASON_BADGE[recovery.reason];
   const displayText = recovery.result

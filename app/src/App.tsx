@@ -84,6 +84,7 @@ export const App: React.FC = () => {
   const [toast, setToast] = useState<string | null>(null);
 
   const [pendingDeleteScope, setPendingDeleteScope] = useState<'history' | 'dictionary' | 'memos' | null>(null);
+  const [pendingDeleteMemo, setPendingDeleteMemo] = useState<MemoDocument | null>(null);
   const [profiles, setProfiles] = useState<Array<{ id: string; name: string; workspaceRoot: string }>>([]);
 
   const timerRef = useRef<number | null>(null);
@@ -92,6 +93,35 @@ export const App: React.FC = () => {
   const recorderRef = useRef<LiveMicRecorder | null>(null);
   const lockedTargetRef = useRef<TargetSnapshot | null>(null);
   const externalTriggerRef = useRef<boolean>(false);
+  const ipcActionsRef = useRef<{
+    hudState: HudVisualState;
+    defaultWorkspace: string;
+    startDictation: (fromExternalHotkey?: boolean) => Promise<void>;
+    finishDictation: () => Promise<void>;
+    createMemo: (slug: string) => Promise<void>;
+  } | null>(null);
+
+  const playSoundCue = useCallback(
+    (kind: 'start' | 'done') => {
+      if (!settings?.soundCuesEnabled || typeof AudioContext === 'undefined') return;
+      try {
+        const ctx = new AudioContext();
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = kind === 'start' ? 660 : 880;
+        gain.gain.value = 0.04;
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start();
+        osc.stop(ctx.currentTime + 0.09);
+        osc.onended = () => void ctx.close();
+      } catch {
+        // Non-fatal if AudioContext cannot start
+      }
+    },
+    [settings?.soundCuesEnabled]
+  );
 
   const clearToast = useCallback(() => {
     if (toastTimerRef.current !== null) {
@@ -215,31 +245,34 @@ export const App: React.FC = () => {
     }
   }, [selectedWorkspace, memoStatusFilter, memoSearch, historySearch, dictSearch]);
 
-  // Listen to Electron tray navigation and global dictation triggers
+  // Listen to Electron tray navigation and global dictation triggers (stable single subscription)
   useEffect(() => {
     if (!window.nomeDesktop) return;
     const unsubNav = window.nomeDesktop.onNavigate((target) => {
+      clearToast();
       if (target === 'workspaces') {
         setActiveMemo(null);
         setNav('workspaces');
       } else if (target === 'settings') {
         setNav('settings');
       } else if (target === 'new-memo') {
-        void handleCreateMemo(workspaces[0]?.slug ?? 'weekly-team-sync');
+        const ws = ipcActionsRef.current?.defaultWorkspace ?? 'weekly-team-sync';
+        void ipcActionsRef.current?.createMemo(ws);
       }
     });
     const unsubDict = window.nomeDesktop.onGlobalDictateTrigger((payload) => {
-      if (hudState === 'Listening' || hudState === 'NearCap') {
-        void finishDictation();
+      const state = ipcActionsRef.current?.hudState ?? 'Ready';
+      if (state === 'Listening' || state === 'NearCap') {
+        void ipcActionsRef.current?.finishDictation();
       } else {
-        void startDictation(payload.trigger === 'hotkey');
+        void ipcActionsRef.current?.startDictation(payload.trigger === 'hotkey');
       }
     });
     return () => {
       unsubNav();
       unsubDict();
     };
-  });
+  }, [clearToast]);
 
   // Global Esc cancellation during active recording (U07)
   useEffect(() => {
@@ -288,6 +321,14 @@ export const App: React.FC = () => {
 
     // DEF-201: Capture real 16kHz PCM16 microphone audio when using live ASR providers
     if (provider !== 'local') {
+      if (permissions.microphone !== 'granted') {
+        const updatedPerms = await handleRequestPermission('microphone');
+        if (updatedPerms.microphone !== 'granted') {
+          setHudState('Blocked');
+          setHudMessage('Allow Microphone in Settings to record live voice.');
+          return;
+        }
+      }
       const chosenMic = devices.find((d) => d.id === settings?.selectedMicId);
       const rec = new LiveMicRecorder();
       try {
@@ -308,6 +349,7 @@ export const App: React.FC = () => {
       }
     }
 
+    playSoundCue('start');
     setElapsedSec(0);
     setHudState('Listening');
     setHudMessage('Listening...');
@@ -414,6 +456,7 @@ export const App: React.FC = () => {
       }
 
       setHudState('Inserted');
+      playSoundCue('done');
       setHudMessage(
         result.deliveryEligibility === 'review_required'
           ? 'Held for Critical Fact Review'
@@ -505,6 +548,24 @@ export const App: React.FC = () => {
     const res = await nomeApi.deleteScopedData(scope);
     await refreshData();
     showToast(`Deleted ${res.deletedCount} item(s) from ${scope}.`);
+  };
+
+  const handleConfirmMemoDelete = async () => {
+    if (!pendingDeleteMemo) return;
+    const target = pendingDeleteMemo;
+    setPendingDeleteMemo(null);
+    await nomeApi.deleteMemo(target.id);
+    setActiveMemo(null);
+    await refreshData();
+    showToast(`Deleted Memo ${target.id} and its local .md file.`);
+  };
+
+  ipcActionsRef.current = {
+    hudState,
+    defaultWorkspace: workspaces[0]?.slug ?? 'weekly-team-sync',
+    startDictation,
+    finishDictation,
+    createMemo: (slug: string) => handleCreateMemo(slug)
   };
 
   if (loading) {
@@ -833,27 +894,40 @@ export const App: React.FC = () => {
             <MemoEditorView
               memo={activeMemo}
               workspaces={workspaces}
+              speechProvider={settings.provider}
+              selectedMicId={settings.selectedMicId}
+              selectedMicName={devices.find((d) => d.id === settings.selectedMicId)?.name}
+              onEnsureMicPermission={async () => {
+                if (permissions.microphone === 'granted') return true;
+                const updated = await handleRequestPermission('microphone');
+                return updated.microphone === 'granted';
+              }}
               onSave={async (updated) => {
                 const saved = await nomeApi.saveMemo(updated);
                 await refreshData();
                 if (saved) setActiveMemo(saved);
                 return saved;
               }}
-              onDelete={async (id) => {
-                await nomeApi.deleteMemo(id);
-                setActiveMemo(null);
-                await refreshData();
-                showToast(`Deleted Memo ${id} and its local .md file.`);
-              }}
+              onRequestDelete={(target) => setPendingDeleteMemo(target)}
               onExport={(id, fmt) => nomeApi.exportMemo(id, fmt)}
-              onDictateIntoMemo={async () => {
+              onDictateIntoMemo={async (pcm16Base64?: string, durationMs?: number) => {
+                const preflight = await nomeApi.checkPreflight({
+                  provider: settings.provider,
+                  clientOffline: typeof navigator !== 'undefined' && navigator.onLine === false
+                });
+                if (!preflight.ok) {
+                  throw new Error(preflight.message ?? 'Speech engine preflight blocked recording.');
+                }
                 const r = await nomeApi.transcribe({
-                  simulatedTranscript: quickDraftText,
+                  simulatedTranscript: settings.provider === 'local' ? quickDraftText : undefined,
+                  pcm16Base64,
+                  durationMs: durationMs ?? 1200,
                   mode: settings.mode,
                   language: settings.language,
                   provider: settings.provider,
-                  targetApp: `Memo ${activeMemo.id}`
+                  targetApp: `Memo ${activeMemo.id || 'Draft'}`
                 });
+                playSoundCue('done');
                 await refreshData();
                 return r.selectedText;
               }}
@@ -938,17 +1012,54 @@ export const App: React.FC = () => {
             onCreateProfile={async (name) => {
               await nomeApi.createProfile(name);
               await refreshData();
-              showToast(`Created isolated local profile "${name}".`);
+              showToast(`Created isolated local profile "${name}". Click it to switch.`);
+            }}
+            onSwitchProfile={async (profileId, workspaceRoot) => {
+              const switched = await nomeApi.switchProfile(profileId, workspaceRoot);
+              setActiveMemo(null);
+              setSelectedWorkspace(null);
+              await refreshData();
+              showToast(`Switched to isolated profile "${switched.activeProfileId}" (${switched.workspaceRoot}).`);
+            }}
+            onToggleLaunchAtLogin={async (enabled) => {
+              if (window.nomeDesktop) {
+                await window.nomeDesktop.setLaunchAtLogin(enabled);
+              }
+              const res = await nomeApi.updateSettings({ launchAtLogin: enabled });
+              setSettings(res.settings);
+              await refreshData();
+              showToast(enabled ? 'Enabled Launch at Login.' : 'Disabled Launch at Login.');
             }}
             onUpdateSettings={async (patch) => {
               const res = await nomeApi.updateSettings(patch);
               setSettings(res.settings);
+              if (
+                (patch.provider !== undefined || patch.softCapMinutes !== undefined) &&
+                (hudState === 'Blocked' || hudState === 'OfflineOrError')
+              ) {
+                setHudState('Ready');
+                setHudMessage('Ready to dictate');
+              }
+              if (
+                window.nomeDesktop &&
+                !res.shortcutError &&
+                (patch.pushToTalkShortcut !== undefined || patch.handsFreeShortcut !== undefined)
+              ) {
+                await window.nomeDesktop.syncShortcuts(
+                  res.settings.pushToTalkShortcut,
+                  res.settings.handsFreeShortcut
+                );
+              }
               await refreshData();
               return res.shortcutError;
             }}
             onSaveProviderKey={async (provider: SpeechProviderId, key: string) => {
               if (window.nomeDesktop) {
                 await window.nomeDesktop.saveProviderKey(provider, key);
+                if (hudState === 'Blocked' || hudState === 'OfflineOrError') {
+                  setHudState('Ready');
+                  setHudMessage('Ready to dictate');
+                }
                 await refreshData();
               }
             }}
@@ -1012,6 +1123,16 @@ export const App: React.FC = () => {
         danger
         onConfirm={() => void handleConfirmScopedDelete()}
         onCancel={() => setPendingDeleteScope(null)}
+      />
+
+      <ConfirmModal
+        open={pendingDeleteMemo !== null}
+        title={`Delete Memo ${pendingDeleteMemo?.id ?? ''}?`}
+        description={`Permanently deletes "${pendingDeleteMemo?.title || 'this Memo'}" and its local .md file from your computer.`}
+        confirmLabel="Delete Local .md"
+        danger
+        onConfirm={() => void handleConfirmMemoDelete()}
+        onCancel={() => setPendingDeleteMemo(null)}
       />
     </div>
   );

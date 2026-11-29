@@ -1,14 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, CheckSquare, Download, FileCode2, Mic, Plus, Square, Trash2 } from 'lucide-react';
 import type { ActionItem, LetterheadFields, MemoDocument, WorkspaceSummary } from '../../../shared/types';
+import { LiveMicRecorder } from '../lib/audioCapture';
 
 interface MemoEditorViewProps {
   memo: MemoDocument;
   workspaces: WorkspaceSummary[];
+  speechProvider: string;
+  selectedMicId: string;
+  selectedMicName?: string;
+  onEnsureMicPermission: () => Promise<boolean>;
   onSave: (updated: MemoDocument) => Promise<MemoDocument | null>;
-  onDelete: (id: string) => Promise<void>;
+  onRequestDelete: (memo: MemoDocument) => void;
   onExport: (id: string, format: 'md' | 'html') => Promise<{ filePath: string }>;
-  onDictateIntoMemo: () => Promise<string | null>;
+  onDictateIntoMemo: (pcm16Base64?: string, durationMs?: number) => Promise<string | null>;
   onBack: () => void;
 }
 
@@ -26,8 +31,12 @@ const EMPTY_LETTER: LetterheadFields = {
 export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
   memo,
   workspaces,
+  speechProvider,
+  selectedMicId,
+  selectedMicName,
+  onEnsureMicPermission,
   onSave,
-  onDelete,
+  onRequestDelete,
   onExport,
   onDictateIntoMemo,
   onBack
@@ -40,47 +49,146 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
   const [newOwner, setNewOwner] = useState('');
   const [newDue, setNewDue] = useState('');
   const [dictating, setDictating] = useState(false);
+  const [recordingLive, setRecordingLive] = useState(false);
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
+  const recorderRef = useRef<LiveMicRecorder | null>(null);
+  const saveQueueRef = useRef<Promise<MemoDocument | null>>(Promise.resolve(null));
+  const latestSavedIdRef = useRef<string>(memo.id);
 
   useEffect(() => {
     setDraft(memo);
+    latestSavedIdRef.current = memo.id;
     setErrorMsg(null);
     setSaveState('saved');
   }, [memo.id]);
 
+  useEffect(() => {
+    return () => {
+      recorderRef.current?.cancel();
+      recorderRef.current = null;
+    };
+  }, []);
+
   const wsInfo = workspaces.find((w) => w.slug === draft.workspace);
 
-  const persist = async (next: MemoDocument) => {
-    setSaveState('saving');
-    setErrorMsg(null);
-    try {
-      const saved = await onSave(next);
-      if (saved) setDraft(saved);
-      setSaveState('saved');
-    } catch (err) {
-      setSaveState('error');
-      setErrorMsg(err instanceof Error ? err.message : 'Failed to save local .md file.');
-    }
+  const persist = (next: MemoDocument): Promise<MemoDocument | null> => {
+    const run = saveQueueRef.current.then(async () => {
+      const effectiveId = next.id || latestSavedIdRef.current;
+      const candidate = effectiveId ? { ...next, id: effectiveId } : next;
+      if (
+        !candidate.id &&
+        !candidate.title.trim() &&
+        !candidate.bodyMarkdown.trim() &&
+        candidate.actionItems.length === 0
+      ) {
+        return null;
+      }
+      setSaveState('saving');
+      setErrorMsg(null);
+      try {
+        const saved = await onSave(candidate);
+        if (saved) {
+          latestSavedIdRef.current = saved.id;
+          setDraft(saved);
+        }
+        setSaveState('saved');
+        return saved;
+      } catch (err) {
+        setSaveState('error');
+        setErrorMsg(err instanceof Error ? err.message : 'Failed to save local .md file.');
+        return null;
+      }
+    });
+    saveQueueRef.current = run.catch(() => null);
+    return run;
+  };
+
+  const insertDictatedText = async (dictated: string | null) => {
+    if (!dictated) return;
+    const el = bodyRef.current;
+    const isFocused = Boolean(el && document.activeElement === el);
+    const start = isFocused ? (el!.selectionStart ?? draft.bodyMarkdown.length) : draft.bodyMarkdown.length;
+    const end = isFocused ? (el!.selectionEnd ?? draft.bodyMarkdown.length) : draft.bodyMarkdown.length;
+    const before = draft.bodyMarkdown.slice(0, start);
+    const after = draft.bodyMarkdown.slice(end);
+    const leadSpacer = before.length > 0 && !/\s$/.test(before) ? ' ' : '';
+    const trailSpacer = after.length > 0 && !/^\s/.test(after) ? ' ' : '';
+    const nextBody = `${before}${leadSpacer}${dictated}${trailSpacer}${after}`;
+    const next = { ...draft, bodyMarkdown: nextBody };
+    setDraft(next);
+    await persist(next);
   };
 
   const handleDictateClick = async () => {
+    setErrorMsg(null);
+
+    // When using live ASR providers (Local Whisper HTTP or BYO cloud keys), record real microphone audio
+    if (speechProvider !== 'local') {
+      if (recordingLive && recorderRef.current) {
+        const clip = recorderRef.current.stop();
+        recorderRef.current = null;
+        setRecordingLive(false);
+        setDictating(true);
+        try {
+          const dictated = await onDictateIntoMemo(clip.pcm16Base64, clip.durationMs);
+          await insertDictatedText(dictated);
+        } catch (err) {
+          setErrorMsg(err instanceof Error ? err.message : 'Speech transcription failed.');
+        } finally {
+          setDictating(false);
+        }
+        return;
+      }
+
+      const granted = await onEnsureMicPermission();
+      if (!granted) {
+        setErrorMsg('Microphone permission is required for live dictation. Allow Microphone in Settings.');
+        return;
+      }
+      const rec = new LiveMicRecorder();
+      try {
+        const started = await rec.start({
+          deviceId: selectedMicId,
+          deviceName: selectedMicName,
+          onDisconnected: () => {
+            recorderRef.current = null;
+            setRecordingLive(false);
+            setErrorMsg('Microphone disconnected while recording into Memo.');
+          }
+        });
+        if (!started) {
+          setErrorMsg('Microphone capture is unavailable in this environment.');
+          return;
+        }
+        recorderRef.current = rec;
+        setRecordingLive(true);
+      } catch {
+        rec.cancel();
+        setErrorMsg('Could not open microphone. Verify macOS Privacy & Security -> Microphone.');
+      }
+      return;
+    }
+
+    // Local keyless engine: run clean dictation immediately
     setDictating(true);
     try {
       const dictated = await onDictateIntoMemo();
-      if (!dictated) return;
-      const el = bodyRef.current;
-      const start = el?.selectionStart ?? draft.bodyMarkdown.length;
-      const end = el?.selectionEnd ?? draft.bodyMarkdown.length;
-      const before = draft.bodyMarkdown.slice(0, start);
-      const after = draft.bodyMarkdown.slice(end);
-      const spacer = before.length > 0 && !/\s$/.test(before) ? ' ' : '';
-      const nextBody = `${before}${spacer}${dictated}${after}`;
-      const next = { ...draft, bodyMarkdown: nextBody };
-      setDraft(next);
-      await persist(next);
+      await insertDictatedText(dictated);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'Dictation failed.');
     } finally {
       setDictating(false);
     }
+  };
+
+  const handleBack = async () => {
+    recorderRef.current?.cancel();
+    recorderRef.current = null;
+    setRecordingLive(false);
+    if (draft.id || draft.title.trim() || draft.bodyMarkdown.trim() || draft.actionItems.length > 0) {
+      await persist(draft);
+    }
+    onBack();
   };
 
   const addActionItem = async () => {
@@ -116,9 +224,15 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
   };
 
   const handleExport = async (format: 'md' | 'html') => {
+    setErrorMsg(null);
     try {
-      await persist(draft);
-      const res = await onExport(draft.id, format);
+      const saved = await persist(draft);
+      const targetId = saved?.id ?? draft.id;
+      if (!targetId) {
+        setErrorMsg('Type a title or note content before exporting this Memo.');
+        return;
+      }
+      const res = await onExport(targetId, format);
       setExportNotice(`Exported ${format.toUpperCase()} to ${res.filePath}`);
       setTimeout(() => setExportNotice(null), 5000);
     } catch (err) {
@@ -140,7 +254,7 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
         <div className="flex flex-wrap items-center gap-3 min-w-0">
           <button
             type="button"
-            onClick={onBack}
+            onClick={() => void handleBack()}
             className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#666666] hover:text-black cursor-pointer"
           >
             <ArrowLeft size={16} /> Back
@@ -156,19 +270,21 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
               ? 'Saving local .md...'
               : saveState === 'error'
                 ? 'Save needs attention'
-                : `Saved locally: ${draft.filePath ?? `${draft.workspace}/${draft.id}.md`}`}
+                : draft.id
+                  ? `Saved locally: ${draft.filePath ?? `${draft.workspace}/${draft.id}.md`}`
+                  : 'Unsaved blank draft (writes .md once you type or save)'}
           </span>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={handleDictateClick}
+            onClick={() => void handleDictateClick()}
             disabled={dictating}
             className="nome-btn-primary inline-flex items-center gap-2 text-xs cursor-pointer"
           >
             <Mic size={14} />
-            {dictating ? 'Dictating...' : 'Dictate into Memo'}
+            {recordingLive ? 'Stop & Insert Speech' : dictating ? 'Transcribing...' : 'Dictate into Memo'}
           </button>
           <button
             type="button"
@@ -205,7 +321,7 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
         <div className="lg:col-span-2 nome-card p-6 space-y-5">
           <div className="flex items-center justify-between gap-3">
             <span className="font-mono text-xs font-bold tracking-wider text-[#C93227]">
-              {draft.id} &bull; {draft.workspace.toUpperCase()}
+              {draft.id || 'NEW DRAFT'} &bull; {draft.workspace.toUpperCase()}
             </span>
             <select
               aria-label="Memo Status"
@@ -396,11 +512,15 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
               checked={draft.includeLetter}
               onChange={(e) => {
                 const enabled = e.target.checked;
-                setDraft({
+                const next: MemoDocument = {
                   ...draft,
                   includeLetter: enabled,
                   letter: enabled ? draft.letter ?? { ...EMPTY_LETTER } : null
-                });
+                };
+                setDraft(next);
+                if (!enabled && draft.id) {
+                  void persist(next);
+                }
               }}
               className="h-5 w-5 accent-[#D4382D]"
             />
@@ -413,6 +533,7 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
                 aria-label="Document Number"
                 value={draft.letter?.documentNumber ?? ''}
                 onChange={(e) => updateLetter({ documentNumber: e.target.value })}
+                onBlur={() => void persist(draft)}
                 placeholder="Document No. (e.g. 014/QA-OPS/2026)"
                 className="w-full min-h-[36px] rounded-lg border border-[#8A8A87] bg-white px-2.5 font-mono text-black"
               />
@@ -420,6 +541,7 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
                 aria-label="Letter Subject"
                 value={draft.letter?.subject ?? ''}
                 onChange={(e) => updateLetter({ subject: e.target.value })}
+                onBlur={() => void persist(draft)}
                 placeholder="Subject"
                 className="w-full min-h-[36px] rounded-lg border border-[#8A8A87] bg-white px-2.5 text-black"
               />
@@ -427,6 +549,7 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
                 aria-label="Letter Date YYYY-MM-DD"
                 value={draft.letter?.letterDate ?? ''}
                 onChange={(e) => updateLetter({ letterDate: e.target.value })}
+                onBlur={() => void persist(draft)}
                 placeholder="Letter Date (YYYY-MM-DD)"
                 className="w-full min-h-[36px] rounded-lg border border-[#8A8A87] bg-white px-2.5 font-mono text-black"
               />
@@ -434,6 +557,7 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
                 aria-label="Recipient"
                 value={draft.letter?.recipient ?? ''}
                 onChange={(e) => updateLetter({ recipient: e.target.value })}
+                onBlur={() => void persist(draft)}
                 placeholder="Recipient"
                 className="w-full min-h-[36px] rounded-lg border border-[#8A8A87] bg-white px-2.5 text-black"
               />
@@ -441,6 +565,7 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
                 aria-label="Signatory Name"
                 value={draft.letter?.signatoryName ?? ''}
                 onChange={(e) => updateLetter({ signatoryName: e.target.value })}
+                onBlur={() => void persist(draft)}
                 placeholder="Signatory Name"
                 className="w-full min-h-[36px] rounded-lg border border-[#8A8A87] bg-white px-2.5 text-black"
               />
@@ -448,6 +573,7 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
                 aria-label="Signatory Title"
                 value={draft.letter?.signatoryTitle ?? ''}
                 onChange={(e) => updateLetter({ signatoryTitle: e.target.value })}
+                onBlur={() => void persist(draft)}
                 placeholder="Signatory Title"
                 className="w-full min-h-[36px] rounded-lg border border-[#8A8A87] bg-white px-2.5 text-black"
               />
@@ -457,7 +583,7 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
           <button
             type="button"
             onClick={() => void handleExport('html')}
-            disabled={!draft.id}
+            disabled={!draft.id && !draft.title.trim() && !draft.bodyMarkdown.trim()}
             className="nome-btn-dark w-full inline-flex items-center justify-center gap-2 text-xs cursor-pointer disabled:opacity-50"
           >
             <FileCode2 size={14} />
@@ -467,7 +593,7 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
           {draft.id && (
             <button
               type="button"
-              onClick={() => void onDelete(draft.id)}
+              onClick={() => onRequestDelete(draft)}
               className="nome-btn-danger w-full inline-flex items-center justify-center gap-2 text-xs cursor-pointer"
             >
               <Trash2 size={14} />

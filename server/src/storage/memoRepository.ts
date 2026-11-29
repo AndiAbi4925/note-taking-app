@@ -170,11 +170,12 @@ export class MemoRepository {
   }
 
   public saveMemo(input: SaveMemoInput): MemoDocument | null {
+    const normalizedInputId = typeof input.id === 'string' && input.id.trim().length > 0 ? input.id.trim() : undefined;
     const trimmedTitle = input.title.trim();
     const trimmedBody = input.bodyMarkdown.trim();
     const hasActions = Boolean(input.actionItems && input.actionItems.length > 0);
     // U20: Closing an empty blank draft does not create a file on disk
-    if (!input.id && !trimmedTitle && !trimmedBody && !hasActions) {
+    if (!normalizedInputId && !trimmedTitle && !trimmedBody && !hasActions) {
       return null;
     }
 
@@ -188,10 +189,10 @@ export class MemoRepository {
     const wsDir = this.resolveWorkspaceDir(workspace);
     fs.mkdirSync(wsDir, { recursive: true });
 
-    const existing = input.id ? this.getMemo(input.id) : null;
+    const existing = normalizedInputId ? this.getMemo(normalizedInputId) : null;
     const now = new Date().toISOString();
     const type = input.type ?? existing?.type ?? 'memo';
-    const id = existing?.id ?? input.id ?? this.generateDocId(type, workspace);
+    const id = existing?.id ?? normalizedInputId ?? this.generateDocId(type, workspace);
     const title = trimmedTitle || `Untitled ${type === 'note' ? 'Note' : 'Memo'}`;
 
     const fileName = `${slugify(id, id).toUpperCase()}-${slugify(title, 'memo')}.md`;
