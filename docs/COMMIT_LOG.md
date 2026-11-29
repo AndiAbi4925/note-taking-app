@@ -9,15 +9,26 @@ Rule for Phase 6 and Phase 7 fixes: every small feature or fix uses at least 5 s
 | Metric | Value |
 | :--- | :--- |
 | Branch | `main` |
-| Features logged | 0 (Phases 0 to 3 complete; Phase 6 feature commits begin after Phase 5) |
-| Total commits | 5 (4 phase commits + 1 ledger sync) |
-| Total pushes | 5 |
+| Phase 6 feature units completed | 9 of 9 (every unit >= 5 separate commits) |
+| Phase 6 commits | 45 |
+| Total commits (Phases 0 to 6) | 53 (all pushed individually to `origin/main`) |
 
 ## Feature and Phase Ledger
 
-| Phase / Feature | Commit Count | Commit Hashes | Notes |
+| Phase / Feature Unit | Commit Count | Commit Hashes | Notes |
 | :--- | :--- | :--- | :--- |
 | Phase 0 Preflight | 1 | `cbb9642` | Initial preflight docs, QA references, status, and decision log |
 | Phase 1 Research and Brand Integration | 1 | `0404483` | Market research, updated Nome. brand guidelines, 3 concepts |
-| Phase 2 PRD and User Flows | 1 | `6676307` | Full PRD (U01-U35 + N01-N10), 24 Mermaid flows, architecture D-009..D-011 |
-| Phase 3 Figma Design (12 Pages) | 1 | `c70c143` | Figma file `UnF5IeoOowUlXrVBBsOdr3` index, traceability matrix, D-012 |
+| Phase 2 PRD and User Flows | 1 | `6676307` | Full PRD (`U01`-`U35` + `N01`-`N10`), 24 Mermaid flows, `D-009`..`D-011` |
+| Phase 3 Figma Design (12 Pages + D-013/D-014) | 3 | `c70c143`, `b808409`, `5627a0e` | Figma `UnF5IeoOowUlXrVBBsOdr3` index, official `.Nome.` logo (`D-014`), Full English (`D-013`) |
+| Phase 4 QA Round 1 | 1 | `29e5246` | Initial `docs/qa/QA-ROUND-1.md` audit with 5 defects (`Hold`) |
+| Phase 5 QA Round 1 Fixes & Verification | 1 | `3a17849` | Closed `DEF-001`..`DEF-005`, verified Ready design gate |
+| Unit 1: Foundation, MIT License & Nome. Tokens | 5 | `2447f74`, `5c4a61f`, `a01abb9`, `63aa8ac`, `41133aa` | MIT license, deps, CSS/WCAG AA tokens, official logo/mascots, shared types, unit tests |
+| Unit 2: Local `.md` Store & SQLite FTS5 Migrations | 5 | `d5aefb4`, `ead0917`, `051cc86`, `8162983`, `6d81164` | YAML/Markdown + letterhead HTML export, SQLite FTS5 + rollback migrations, `MemoRepository`, mtime sync, tests |
+| Unit 3: Serial SessionController & Focus Guard | 5 | `85a7fcc`, `8326844`, `2839869`, `bc4a1e6`, `80b7261` | 120s RAM-only audio buffer, fail-closed focus/UIPI/Secure guard, state machine, 500 focus/replay tests, shortcut validator |
+| Unit 4: Cleanup, Fact Guard, Speech Router & Usage | 5 | `4b886c9`, `bf6c60a`, `29c6d9c`, `80f4794`, `c2dc37a` | Clean/Verbatim backtrack, Protected-Facts Gate, pluggable Local/Whisper/Groq/Deepgram/OpenAI router, UsageLedger, FX-01..FX-10 tests |
+| Unit 5: Native macOS Swift Helper & Windows UIPI Bridge | 5 | `fdf8ae6`, `bb77808`, `478f51a`, `81051f5`, `ede9254` | Compiled arm64 Swift helper (`AXUIElement`/`AVFoundation`/`Carbon`), Windows UIA/`SendInput`/UIPI helper, `PlatformNativeBridge`, live binary tests |
+| Unit 6: Dictionary, History, Privacy & Loopback Gateway | 5 | `df08be5`, `40e9d8c`, `3a4e909`, `5c2b17c`, `3655e12` | Dictionary duplicate guard, History opt-out/scoped delete, content-free DiagnosticsLogger, `127.0.0.1` token gateway, FX-08 canary integration tests |
+| Unit 7: Electron Shell, Vault, HUD, Recovery & Onboarding | 5 | `e7ca98d`, `b7272ed`, `526cf06`, `7a8b341`, `42928ec` | OS-encrypted `SecretVault`, main process + tray/menu bar + preload, 8-state `RecordingHud`, `ResultRecoveryCard`, zero-account `OnboardingFlow`, vault tests |
+| Unit 8: Full Nome. Workspaces, Memos & Settings UI | 5 | `0678a73`, `14f4fd6`, `b96de7b`, `2133989`, `38ba56d` | `MemoEditorView` (Action Items/Letterhead), `WorkspacesView` (4 pastels), `HistoryView`, `DictionaryView`, `ConfirmModal`, `SettingsView`, `App.tsx` |
+| Unit 9: Desktop Packaging (macOS + Windows) & README | 5 | `5d62051`, `35ffcb3`, `42d134e`, `3035ce6`, *this commit* | `app-icon.png`, `electron-builder.yml`, real macOS `.dmg`/`.zip` + Windows `.zip` builds, Electron smoke harness, GitHub `README.md`, commit ledger |
