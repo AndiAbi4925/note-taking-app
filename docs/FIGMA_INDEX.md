@@ -2,6 +2,7 @@
 
 - **Primary Figma File URL:** `https://www.figma.com/design/UnF5IeoOowUlXrVBBsOdr3/nome-app`
 - **File Key:** `UnF5IeoOowUlXrVBBsOdr3` (per User Checkpoint 1 direction, Decision `D-012`)
+- **UI Language & Brand Mark:** Full English across all 12 pages (`D-013`); official user-supplied `.Nome.` sticker logo (`assets/brand/nome-logo.png`, `1024x317` RGBA, `imageHash: bc7c1b6219bb3f2371e2a286b2a1b0e080e3dbf2`) placed in all 3 `Brand/NomeLogo` (`4:28`) variants (`D-014`)
 - **Last Updated:** 2026-11-30
 
 ---

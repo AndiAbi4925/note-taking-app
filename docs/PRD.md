@@ -1,10 +1,10 @@
 # Product Requirements Document (PRD): Nome. Desktop (Nome. Suara & Memo Lokal)
 
-**Versi:** 1.0  
-**Tanggal:** 2026-11-29  
-**Status:** Disetujui untuk Desain Figma (Fase 3) dan Implementasi P0 (Fase 6)  
-**Lisensi & Model Distribusi:** Sumber Terbuka (MIT License), Gratis (`Rp 0`), Tanpa Akun Wajib, Dapat Diinstal Langsung dari GitHub  
-**Merek:** `Nome.` (tulis `Nome.` sebagai merek/logo; `Nome` dalam teks naratif; sapaan resmi `Anda` sesuai Keputusan `D-004`)
+**Versi:** 1.1 (Updated for D-013 Full English UI & D-014 Official Logo)  
+**Tanggal:** 2026-11-30  
+**Status:** Approved for QA Round 1 (Phase 4) and P0 Implementation (Phase 6)  
+**Lisensi & Model Distribusi:** Open Source (MIT License), Free (`$0`), Zero Mandatory Account, Installable Directly from GitHub  
+**Merek & Bahasa UI:** `Nome.` brand mark (`assets/brand/nome-logo.png`, D-014); `Nome` in running prose; **Full English UI copy across all desktop screens and Figma deliverables (D-013)** while retaining full multilingual speech transcription (English, Indonesian, and mixed-language Auto mode).
 
 ---
 

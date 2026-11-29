@@ -202,3 +202,20 @@ Mengadopsi bentuk `.floating-glass-pill` dan lencana indikator rekam coral-merah
   - `Gratis` (`Rp 0 / selamanya`): 5 sesi rapat/bulan, maks 45 menit/sesi, 2 pembicara, ekspor `.txt` & Markdown, arsip 30 hari. `[Verified]`
   - `Pro Unlimited` (`Rp 49.000 / bulan`, uji coba 14 hari): rapat tanpa batas, 15 pembicara, ekspor resmi kop surat PDF/Word/Markdown, arsip permanen & pencarian semantik. `[Verified]`
 - **Penyelarasan Kuota Dikte Desktop:** Proposal kuota untuk fitur dikte suara desktop didokumentasikan terpisah di `docs/BRAND_INTEGRATION.md` dan `docs/PRD.md` sebagai usulan produk (bukan klaim paket produksi saat ini).
+
+---
+
+## 7. Desktop v1.0 Update: Full English UI and Official Logo Asset (D-013, D-014)
+
+Per User Checkpoint 2 direction (2026-11-30), the `Nome.` Desktop open-source application and Figma design file (`UnF5IeoOowUlXrVBBsOdr3`) apply two binding updates while preserving the verified `Nome.` visual system (`#F8F7F3`, `#FFFFFF`, `#D9D9D9`, `#FF5347`, `#FFD027`, `Inter`, 4 Workspace pastels, and official SVG mascots):
+
+1. **Full English UI Copy (`D-013`):** All desktop application screens, menu bar / system tray menus, HUD overlays, recovery cards, modals, onboarding, settings, and Pitch Deck copy are written in clear, natural English using direct second-person ("you / your") for guides/permissions/errors and imperative verbs for actions (`Start Dictation`, `Save to Memo`, `Copy Text`, `Export .md`). Canonical English vocabulary mapping:
+   - `Ruang Kerja` -> `Workspaces` (starter folders: `Weekly Team Sync`, `Product Plans & Design`, `Reviews & Reports`, `Idea Exploration`)
+   - `Memo` -> `Memos` (`MTG-2026-003`, `MMO-2026-001`)
+   - `Action Items / Pembagian Tugas` -> `Action Items`
+   - `Kop Surat Resmi` -> `Official Letterhead`
+   - `Riwayat` -> `Dictation History`
+   - `Kamus Pribadi` -> `Personal Dictionary`
+   - `Rapikan` / `Apa Adanya` -> `Clean` / `Verbatim`
+   - Speech transcription itself remains multilingual (English, Indonesian, and mixed-language `Auto` mode).
+2. **Official `.Nome.` Logo Asset (`D-014`):** The user-supplied high-resolution `.Nome.` sticker logo (`1024x317`, RGBA, `3.23:1` aspect ratio) is stored at `assets/brand/nome-logo.png` and used across all surfaces (Light `#F8F7F3`/`#FFFFFF`, Coral `#FF5347`, Dark `#161615`). Its built-in white sticker outline preserves legibility on light, coral, and dark backgrounds without distorting the mark. Compact 16-18px menu bar and system tray icons continue to use the coral recording orb mark.
