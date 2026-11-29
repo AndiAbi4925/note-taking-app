@@ -1,0 +1,57 @@
+appId: dev.nome.desktop
+productName: Nome. Desktop
+copyright: Copyright (c) 2026 Nome. Desktop Contributors (MIT License)
+
+directories:
+  output: release
+  buildResources: assets/brand
+
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+  - LICENSE
+  - "!**/node_modules/*/{CHANGELOG.md,README.md,README,readme.md,readme}"
+  - "!**/*.map"
+
+mac:
+  category: public.app-category.productivity
+  icon: assets/brand/app-icon.png
+  identity: null
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  target:
+    - target: dmg
+      arch:
+        - arm64
+    - target: zip
+      arch:
+        - arm64
+  extraResources:
+    - from: native/macos-helper/bin/nome-macos-helper
+      to: native/nome-macos-helper
+  extendInfo:
+    NSMicrophoneUsageDescription: Nome. Desktop uses your microphone only while you actively dictate. Dictation audio is never saved permanently to disk.
+    NSAccessibilityUsageDescription: Nome. Desktop uses Accessibility to verify the active text field before inserting dictated text safely without wrong-field paste.
+
+dmg:
+  title: Nome. Desktop (Voice & Local Memos)
+
+win:
+  icon: assets/brand/app-icon.png
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: zip
+      arch:
+        - x64
+  extraResources:
+    - from: native/win-helper/NomeWinHelper.ps1
+      to: native/NomeWinHelper.ps1
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
