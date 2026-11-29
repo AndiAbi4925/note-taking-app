@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest';
+import path from 'node:path';
+import {
+  parseTargetSnapshotJson,
+  PlatformNativeBridge,
+  sanitizePlainTextForInsertion
+} from '../../native/win-helper/platformBridge';
+import { revalidateTargetForInsertion } from '../../server/src/session/focusGuard';
+
+describe('Unit 5: Native macOS Swift Helper and Windows UIPI Bridge', () => {
+  it('strips CR/LF and control bytes so Enter/submit is never synthesized during cross-app insertion (U13)', () => {
+    const dirty = 'Draft this note,\r\ndo not send it yet.\u0007\n';
+    const clean = sanitizePlainTextForInsertion(dirty);
+    expect(clean).toBe('Draft this note, do not send it yet.');
+    expect(clean).not.toContain('\n');
+    expect(clean).not.toContain('\r');
+  });
+
+  it('parses Windows UIA/UIPI snapshots and fails closed for elevated Admin or password fields (U15, U32)', () => {
+    const winUipiJson = JSON.stringify({
+      platform: 'win32',
+      pid: 7420,
+      appName: 'PowerShell',
+      bundleOrExeId: 'powershell.exe',
+      windowId: 'hwnd-88122',
+      elementRole: 'ControlType.Document',
+      elementIdentifier: 'ConsoleText',
+      selectionHash: 'uia-ConsoleText',
+      isSecureField: false,
+      isTerminalApp: true,
+      isElevatedUipi: true,
+      isTextEditable: true,
+      capturedAtMs: 1795970000000
+    });
+
+    const parsed = parseTargetSnapshotJson(winUipiJson);
+    expect(parsed).not.toBeNull();
+    expect(parsed!.isElevatedUipi).toBe(true);
+    const decision = revalidateTargetForInsertion(parsed, parsed);
+    expect(decision.allowAutoInsert).toBe(false);
+    expect(decision.reason).toBe('UIPIBlocked');
+
+    const winPwd = parseTargetSnapshotJson(
+      JSON.stringify({
+        platform: 'win32',
+        pid: 4001,
+        appName: 'Edge',
+        bundleOrExeId: 'msedge.exe',
+        windowId: 'hwnd-102',
+        elementRole: 'ControlType.Edit',
+        elementIdentifier: 'pwd-box',
+        selectionHash: 'uia-pwd-box',
+        isSecureField: true,
+        isTerminalApp: false,
+        isElevatedUipi: false,
+        isTextEditable: false
+      })
+    );
+    const pwdDecision = revalidateTargetForInsertion(winPwd, winPwd);
+    expect(pwdDecision.allowAutoInsert).toBe(false);
+    expect(pwdDecision.reason).toBe('SecureField');
+  });
+
+  it('executes the compiled native macOS Swift helper binary for permissions, devices, and snapshot (U02, U03, U14)', async () => {
+    if (process.platform !== 'darwin') return;
+    const bridge = new PlatformNativeBridge({
+      platform: 'darwin',
+      macHelperPath: path.resolve(__dirname, '../../native/macos-helper/bin/nome-macos-helper')
+    });
+
+    const perms = await bridge.getPermissions();
+    expect(perms.platform).toBe('darwin');
+    expect(['granted', 'denied', 'not_determined', 'unknown']).toContain(perms.microphone);
+    expect(['granted', 'denied']).toContain(perms.accessibility);
+
+    const devices = await bridge.listAudioDevices();
+    expect(devices.length).toBeGreaterThanOrEqual(1);
+    expect(devices[0].name.length).toBeGreaterThan(0);
+
+    const snap = await bridge.captureTargetSnapshot();
+    expect(snap).not.toBeNull();
+    expect(snap!.platform).toBe('darwin');
+    expect(snap!.pid).toBeGreaterThan(0);
+  });
+});
