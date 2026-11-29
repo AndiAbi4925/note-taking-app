@@ -1,0 +1,9 @@
+# Decision Log
+
+Every material product, brand, design, architecture, QA, and release decision is recorded here with options considered, rationale, and risks.
+
+| ID | Phase | Topic | Options Considered | Decision | Reason | Risk / Mitigation |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| D-001 | Phase 0 | Repository integration strategy | 1) Integrate into existing Nome front-end/back-end inside `note-taking-app`; 2) Initialize greenfield structure in `note-taking-app` while matching live Nome. tokens and REST API contracts. | Initialize clean repository layout (`/docs`, `/app`, `/server`, `/tests`) in `note-taking-app` reusing verified Nome. tokens and `/api/*` contract compatibility. | `https://github.com/AndiAbi4925/note-taking-app.git` cloned as an empty repository (0 commits, 0 branches, 0 files). No existing user files to preserve or modify. | Risk: drift from live `nome-front-end.vercel.app`. Mitigation: extract and pin verified CSS variables, typography, assets, and `/api/*` schemas directly from the live app. |
+| D-002 | Phase 0 | Missing QA Skill reference files | 1) Proceed without reference files; 2) Author equivalent `platform-coverage.md` and `qa-templates.md` under `docs/qa/references/`. | Created `docs/qa/references/platform-coverage.md` and `docs/qa/references/qa-templates.md`. | Required by Phase 0 instructions because `QAtestingskill.md` links to `references/platform-coverage.md` and `references/qa-templates.md`, which were absent from `/Users/andiabi4925/Downloads/`. | Low risk; templates strictly follow `QAtestingskill.md` status definitions and release gate rules. |
+| D-003 | Phase 0 | Git default branch and commit convention | 1) `master`; 2) `main` with Conventional Commits (`feat:`, `fix:`, `test:`, `docs:`, `refactor:`, `chore:`). | Use `main` branch and Conventional Commits with push-after-every-commit discipline. | Standard modern GitHub default branch; matches mandatory Phase 6 commit rule. | None. |
