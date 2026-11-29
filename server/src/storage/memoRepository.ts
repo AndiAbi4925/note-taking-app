@@ -41,6 +41,43 @@ export class MemoRepository {
     this.ensureWorkspaceDirectories();
   }
 
+  public seedStarterMemoIfEmpty(): MemoDocument | null {
+    if (this.listMemos().length > 0) return null;
+    return this.saveMemo({
+      workspace: 'reviews-reports',
+      title: 'Welcome to Nome. Local Memos',
+      status: 'completed',
+      meetingDate: new Date().toISOString().slice(0, 10),
+      meetingTime: '09:00',
+      meetingEndTime: '09:30',
+      location: 'Local Workspace',
+      leaderName: 'You',
+      notetakerName: 'Nome. Desktop',
+      agenda: 'Quick walkthrough of local Markdown Memos and voice dictation',
+      attendees: [{ name: 'You', agencyOrPosition: 'Workspace Owner', source: 'manual' }],
+      actionItems: [
+        {
+          id: 'act-welcome-1',
+          task: 'Try Dictate into Memo using the button in the editor toolbar',
+          owner: 'You',
+          dueDate: new Date().toISOString().slice(0, 10),
+          done: false
+        },
+        {
+          id: 'act-welcome-2',
+          task: 'Inspect this plain .md file directly in your local Nome folder',
+          owner: 'You',
+          dueDate: new Date().toISOString().slice(0, 10),
+          done: false
+        }
+      ],
+      includeLetter: false,
+      letter: null,
+      bodyMarkdown:
+        'Every Memo and Note you create in Nome is saved directly as a standard Markdown (.md) file with YAML frontmatter in your chosen local folder.\n\nNo account is required, nothing is uploaded without your explicit choice, and your files remain readable in any text editor forever.'
+    });
+  }
+
   public getWorkspaceRoot(): string {
     return this.workspaceRoot;
   }

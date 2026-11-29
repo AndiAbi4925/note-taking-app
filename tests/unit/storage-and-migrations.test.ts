@@ -219,4 +219,21 @@ describe('Unit 2: Local Markdown User Files, SQLite FTS5 Index, and Migrations',
     expect(repoB.listMemos()).toHaveLength(1);
     db.close();
   });
+
+  it('prevents path traversal on workspace slugs and seeds welcome Memo idempotently', () => {
+    const { root, dbPath } = createTempEnv();
+    const db = new NomeDatabase(dbPath);
+    db.ensureProfile('default', 'Personal', root);
+    const repo = new MemoRepository(db, 'default', root);
+
+    const safeDir = repo.resolveWorkspaceDir('../../etc/passwd');
+    expect(safeDir.startsWith(path.resolve(root) + path.sep)).toBe(true);
+
+    const firstSeed = repo.seedStarterMemoIfEmpty();
+    const secondSeed = repo.seedStarterMemoIfEmpty();
+    expect(firstSeed).not.toBeNull();
+    expect(secondSeed).toBeNull();
+    expect(repo.listMemos()).toHaveLength(1);
+    db.close();
+  });
 });
