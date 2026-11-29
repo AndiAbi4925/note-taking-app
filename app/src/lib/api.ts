@@ -184,6 +184,33 @@ class NomeApiClient {
     }>('/api/v1/usage/summary');
   }
 
+  public checkPreflight(params: { provider?: SpeechProviderId; clientOffline?: boolean }) {
+    return this.request<{ ok: boolean; code?: string; message?: string; provider?: SpeechProviderId }>(
+      '/api/v1/sessions/preflight',
+      {
+        method: 'POST',
+        body: JSON.stringify(params)
+      }
+    );
+  }
+
+  public listProfiles() {
+    return this.request<{
+      activeProfileId: string;
+      profiles: Array<{ id: string; name: string; workspaceRoot: string; createdAt: string }>;
+    }>('/api/v1/profiles');
+  }
+
+  public createProfile(name: string) {
+    return this.request<{
+      profile: { id: string; name: string; workspaceRoot: string; createdAt: string };
+      profiles: Array<{ id: string; name: string; workspaceRoot: string; createdAt: string }>;
+    }>('/api/v1/profiles', {
+      method: 'POST',
+      body: JSON.stringify({ name })
+    });
+  }
+
   public async transcribe(params: {
     simulatedTranscript?: string;
     pcm16Base64?: string;

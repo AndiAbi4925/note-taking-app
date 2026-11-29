@@ -25,6 +25,8 @@ interface SettingsViewProps {
   schemaVersion: number;
   platform: string;
   arch: string;
+  profiles?: Array<{ id: string; name: string; workspaceRoot: string }>;
+  onCreateProfile?: (name: string) => Promise<void>;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<string | undefined>;
   onSaveProviderKey: (provider: SpeechProviderId, key: string) => Promise<void>;
   onClearProviderKey: (provider: SpeechProviderId) => Promise<void>;
@@ -78,6 +80,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   schemaVersion,
   platform,
   arch,
+  profiles = [],
+  onCreateProfile,
   onUpdateSettings,
   onSaveProviderKey,
   onClearProviderKey,
@@ -95,6 +99,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [keyNotice, setKeyNotice] = useState<string | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [diagPreview, setDiagPreview] = useState<string | null>(null);
+  const [newProfileName, setNewProfileName] = useState('');
   const [softCapInput, setSoftCapInput] = useState(
     settings.softCapMinutes !== null ? String(settings.softCapMinutes) : ''
   );
@@ -415,6 +420,49 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <p className="font-mono text-xs text-[#1B7A42]">
           0 audio files on disk &bull; 0 remote telemetry &bull; 0 transcript content in diagnostics
         </p>
+
+        {/* Local Profiles without Account (U28) */}
+        <div className="rounded-xl border border-[#D9D9D9] bg-[#F8F7F3] p-4 space-y-2.5">
+          <div className="text-xs font-bold text-black">
+            Local Profiles (Zero Account &bull; Strict Data Isolation)
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {profiles.map((prof) => (
+              <span
+                key={prof.id}
+                className={`rounded-full px-3 py-1 font-mono text-xs ${
+                  prof.id === settings.profileId
+                    ? 'bg-black text-white font-bold'
+                    : 'bg-white border border-[#D9D9D9] text-[#666666]'
+                }`}
+              >
+                {prof.name} ({prof.id})
+              </span>
+            ))}
+          </div>
+          {onCreateProfile && (
+            <div className="flex flex-wrap gap-2 pt-1">
+              <input
+                aria-label="New local profile name"
+                value={newProfileName}
+                onChange={(e) => setNewProfileName(e.target.value)}
+                placeholder="Add local profile (e.g. Campus, Work)"
+                className="flex-1 min-w-[200px] min-h-[36px] rounded-lg border border-[#8A8A87] bg-white px-3 text-xs text-black"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!newProfileName.trim()) return;
+                  await onCreateProfile(newProfileName.trim());
+                  setNewProfileName('');
+                }}
+                className="nome-btn-secondary min-h-[36px] text-xs cursor-pointer"
+              >
+                Create Local Profile
+              </button>
+            </div>
+          )}
+        </div>
 
         {exportNotice && (
           <div role="status" className="rounded-xl bg-[#E8F8EE] px-4 py-2.5 font-mono text-xs text-[#1B7A42]">

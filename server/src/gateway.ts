@@ -268,6 +268,34 @@ export async function startLocalGateway(opts: GatewayOptions): Promise<RunningGa
         return;
       }
 
+      if (method === 'GET' && url.pathname === '/api/v1/profiles') {
+        sendJson(res, 200, {
+          activeProfileId: service.profileId,
+          profiles: service.db.listProfiles()
+        });
+        return;
+      }
+
+      if (method === 'POST' && url.pathname === '/api/v1/profiles') {
+        const body = await readJsonBody(req);
+        const rawName = String(body.name ?? '').trim();
+        if (!rawName) {
+          sendJson(res, 400, { error: 'Profile name is required.' });
+          return;
+        }
+        const slug = rawName
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '-')
+          .replace(/^-+|-+$/g, '') || `profile-${Date.now()}`;
+        const profileRoot = path.join(path.dirname(service.workspaceRoot), `Nome-${slug}`);
+        service.db.ensureProfile(slug, rawName, profileRoot);
+        sendJson(res, 201, {
+          profile: service.db.listProfiles().find((p) => p.id === slug),
+          profiles: service.db.listProfiles()
+        });
+        return;
+      }
+
       if (method === 'GET' && url.pathname === '/api/v1/settings') {
         sendJson(res, 200, service.getSettings());
         return;
