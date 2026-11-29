@@ -175,3 +175,44 @@ Strict status labels per `QAtestingskill.md`: `Passed`, `Failed`, `Blocked`, `No
 **Recommendation:** **Hold** (do not start Phase 6 implementation until `DEF-001` through `DEF-005` are resolved and re-verified in Phase 5).
 
 **Rationale:** `DEF-001` (High) creates an immediate implementation ambiguity between Indonesian folder slugs / `RPT-` prefixes in `docs/PRD.md` and English folder slugs / `MTG-` prefixes in Figma Pages 7-10. Resolving all 5 defects in Phase 5 (`DEF-001`..`DEF-005`) takes minimal effort and guarantees clean alignment before Phase 6 coding begins.
+
+---
+
+## 5. Phase 5 Fix Verification (`Verify` Mode) and Updated Release Readiness
+
+All 5 Round 1 defects (`DEF-001`..`DEF-005`) were fixed and re-verified on 2026-11-30 before entering Phase 6 implementation.
+
+### Fix Verification Table
+
+| Defect ID | Fix Summary | Verified On Revision | Original Scenario Result | Adjacent Regression Checks | Final Status |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| `DEF-001` | Unified `docs/PRD.md` (`N01`, `N02`, Section 4 folder slugs, Section 9.1 YAML frontmatter) and `docs/FIGMA_INDEX.md` onto Full English slugs (`weekly-team-sync`, `product-plans-design`, `reviews-reports`, `idea-exploration`) and `MTG-2026-003` | Phase 5 working tree + Figma `UnF5IeoOowUlXrVBBsOdr3` | Passed (`0` Indonesian UI terms left in `FIGMA_INDEX.md`; PRD slugs match Figma Pages 7-10) | Verified 0 em dashes, 0 emojis, 45/45 PRD IDs intact | Verified Closed |
+| `DEF-002` | Added 6th `1440x900` Final Hi-Fi screen `34:228` on Figma Page 10 covering `S-13` Personal Dictionary CRUD + duplicate-rejection error state (`U18`) and `S-17` Scoped Delete Confirmation Modal (`U21`), plus visual PNG verification | Figma `2:10` (`34:228`) + `docs/FIGMA_INDEX.md` | Passed (`34:228` rendered at `1440x900`, visually verified via `final_dict_modal.png`, added to `FIGMA_INDEX.md`) | Page 10 scan: `6` top frames, `0` Indonesian hits, `0` em dashes, `7/7` official `.Nome.` logos intact | Verified Closed |
+| `DEF-003` | Renamed all 12 child menu item frame layers inside Page 7 `5:202` (`MenuBarPopover`) and `5:228` (`SystemTrayMenu`) to Full English | Figma `2:7` | Passed (`renamed: 12`, `remaining: []` Indonesian layer names) | Visible text and component bindings unaffected | Verified Closed |
+| `DEF-004` | Added pure-English critical-fact & backtrack fixtures `FX-09` and `FX-10` to `docs/PRD.md` Section 11.1 alongside `FX-01`..`FX-08` | `docs/PRD.md` | Passed (`FX-09` and `FX-10` verified present) | All existing `FX-01`..`FX-08` bilingual fixtures retained intact | Verified Closed |
+| `DEF-005` | Updated `docs/STATUS.md` Next Step to reflect Checkpoint 2 completion and Phase 5/6 progression | `docs/STATUS.md` | Passed (`Wait for user Checkpoint 2` removed) | Verified clean markdown and 0 em dashes | Verified Closed |
+
+### Updated Status Counts (Post-Phase 5)
+
+| Status | Count | Notes |
+| :--- | :--- | :--- |
+| Passed | 16 | All 5 Round 1 failures (`QA1-007`, `QA1-009`, `QA1-012`, `QA1-014`, `QA1-016`) re-verified and Passed |
+| Failed | 0 | Zero open defects |
+| Blocked | 0 | None |
+| Not run | 0 | None |
+| Not applicable | 1 | Live OS runtime checks (`QA1-017`) scheduled for Phase 7 (QA Round 2) |
+
+### Updated Design-to-Engineering Readiness Gates (Post-Phase 5)
+
+| Gate | Criterion | Result | Evidence / Notes |
+| :--- | :--- | :--- | :--- |
+| G1 Spec & Flow Completeness | All P0 requirements, 24 flows, 18 wireframes, 6 Final Hi-Fi frames, and `FX-01`..`FX-10` verified | **Pass** | `DEF-002` and `DEF-004` Verified Closed |
+| G2 Blocking Defects | Zero open Critical or High defects | **Pass** | `DEF-001` Verified Closed (`0` Critical/High open) |
+| G3 Brand, Logo & Accessibility | Faithful `Nome.` brand, official `.Nome.` logo (`D-014`), Full English (`D-013`), WCAG AA tokens | **Pass** | `DEF-001` and `DEF-003` Verified Closed |
+| G4 Positioning & Integrity | Zero fabricated metrics, zero em dashes/emojis, zero prohibited "inspired by" claims | **Pass** | Re-verified across all docs and Figma |
+
+### Updated Round 1 Recommendation
+
+**Recommendation:** **Ready** (Design, Brand, and Specification gate passed; cleared to begin Phase 6 P0 Development).
+
+**Rationale:** All 5 Round 1 defects (`DEF-001`..`DEF-005`) are resolved and re-verified with zero open Critical, High, Medium, or Low defects. Local folder schema, Full English UI copy (`D-013`), official `.Nome.` logo (`D-014`), and automated safety fixtures (`FX-01`..`FX-10`) are synchronized across Figma and repository specifications.

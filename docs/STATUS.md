@@ -1,6 +1,6 @@
 # Project Status and Capabilities
 
-- **Current Phase:** Phase 3 Complete (Full English + Official `.Nome.` Logo Applied) -> Entering Phase 4 (QA Round 1)
+- **Current Phase:** Phase 5 Complete (QA Round 1 Verified Ready) -> Entering Phase 6 (P0 Development)
 - **Last Updated:** 2026-11-30
 - **Repository:** `https://github.com/AndiAbi4925/note-taking-app.git` (local clone at `/Users/andiabi4925/.gemini/antigravity/scratch/note-taking-app`)
 - **Live Brand Reference:** `https://nome-front-end.vercel.app`
@@ -49,4 +49,4 @@
 
 ## Next Step
 
-Wait for user Checkpoint 2 review on the completed 12-page Figma file (`UnF5IeoOowUlXrVBBsOdr3`), then execute Phase 4 (QA Round 1 using `QAtestingskill.md`), Phase 5 (QA Round 1 fixes), Phase 6 (P0 development with strict 5-commit-per-feature continuous push discipline), Phase 7 (QA Round 2 + fixes), and Phase 8 (Final Report).
+Fix QA Round 1 findings (`DEF-001`..`DEF-005`) in Phase 5, verify closures in `docs/qa/QA-ROUND-1.md`, then execute Phase 6 (P0 development with strict >=5-commit-per-feature push discipline), Phase 7 (QA Round 2 + fixes), and Phase 8 (Final Report).

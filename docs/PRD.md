@@ -109,8 +109,8 @@ Catatan adaptasi Keputusan `D-007` (Open-Source, Gratis, Tanpa Akun): ID kebutuh
 
 | ID | Kebutuhan | Kriteria Penerimaan (Acceptance Criterion) | Prioritas | Platform | Ukuran |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `N01` | Sediakan tampilan `Ruang Kerja` (Workspace) dengan 4 folder pastel bawaan merek `Nome.` (`Diskusi Tim Mingguan` `#F0EEFF`, `Rencana & Desain Produk` `#EAF4FE`, `Evaluasi & Laporan` `#FEF6EC`, `Eksplorasi Ide Baru` `#F4F4F3`) dan kemampuan membuat folder baru. | Setiap `Ruang Kerja` memetakan langsung ke subdirektori di folder data lokal pengguna, menampilkan jumlah catatan dan waktu pembaruan terakhir, serta memfilter daftar `Memo`. | P0 | Both | S |
-| `N02` | Sediakan halaman daftar `Memo` dengan kartu metadata khas `Nome.` (kode monospace `MMO-2026-001` / `RPT-2026-003`, tanggal & waktu lokal, lencana status `Draf` / `Selesai`, judul ExtraBold, ringkasan penyelenggara/lokasi/peserta), filter status, pencarian, dan pilihan tampilan daftar/grid. | Kartu `Memo` menampilkan metadata yang sinkron dengan berkas `.md` lokal, membuka editor pratinjau saat diklik, dan menyaring hasil secara instan. | P0 | Both | M |
+| `N01` | Provide a `Workspaces` view with 4 starter `Nome.` pastel folders (`Weekly Team Sync` `#F0EEFF`, `Product Plans & Design` `#EAF4FE`, `Reviews & Reports` `#FEF6EC`, `Idea Exploration` `#F4F4F3`) plus custom folder creation (`D-013`). | Each Workspace maps directly to a subdirectory (`weekly-team-sync`, `product-plans-design`, `reviews-reports`, `idea-exploration`, or custom slug) under the local user folder, displays Memo count and last updated time, and filters the Memo list. | P0 | Both | S |
+| `N02` | Provide a `Memos` list view with authentic `Nome.` metadata cards (monospace ID `MMO-2026-001` / `MTG-2026-003`, local date & time, `Draft` / `Completed` status pill, ExtraBold title, host/location/attendee summary), status filter, search, and list/grid toggle (`D-013`). | Memo cards display metadata synchronized directly with local `.md` files, open the structured editor on click, and filter results instantaneously via FTS5. | P0 | Both | M |
 | `N03` | Sediakan editor `Memo` terstruktur dengan kemampuan dikte langsung ke kursor, metadata rapat (judul, tanggal, jam mulai/selesai, lokasi, pimpinan, notulis, agenda, daftar peserta), ringkasan isi, dan daftar `Action Items / Pembagian Tugas` (tugas, penanggung jawab, tenggat, status selesai). | Pengguna dapat mengetik atau menekan tombol `Dikte ke Memo` untuk menambahkan teks terformat langsung ke isi Memo atau agenda, lalu menyimpan perubahan ke disk secara atomik. | P0 | Both | M |
 | `N04` | Sediakan bagian opsional `Kop Surat Resmi` di editor `Memo` (nomor surat, perihal, tanggal surat, penerima, paragraf pembuka, nama penanda tangan, jabatan, pangkat/golongan) sesuai skema `memo-fields.js`, plus pratinjau cetak & ekspor Markdown/HTML. | Mengaktifkan toggle `Sertakan Kop Surat Resmi` memvalidasi format tanggal (`YYYY-MM-DD`), menyimpan seluruh bidang di YAML frontmatter `.md`, dan mengekspor dokumen berformat rapi. | P0 | Both | M |
 | `N05` | Simpan setiap `Memo` dan `Catatan` sepenuhnya secara lokal sebagai berkas Markdown (`.md`) manusiawi dengan YAML frontmatter di direktori milik pengguna (bawaan `~/Documents/Nome/` atau folder pilihan Anda), dengan indeks SQLite FTS5 untuk pencarian cepat. | Membuat atau menyunting Memo langsung menulis berkas `<folder>/<workspace>/<doc_id>-<slug>.md` secara atomik (write-temp-then-rename). Membuka folder pengguna memperlihatkan berkas `.md` yang dapat dibaca editor teks lain dan bertahan setelah aplikasi ditutup atau diinstal ulang. | P0 | Both | M |
@@ -141,20 +141,20 @@ Catatan adaptasi Keputusan `D-007` (Open-Source, Gratis, Tanpa Akun): ID kebutuh
    - Hasil dikte yang berhasil disisipkan ke aplikasi luar tercatat (jika `Riwayat` aktif) dan dapat diangkat menjadi `Memo` kapan saja.
    - Hasil dikte pada Kartu Pemulihan memiliki tombol langsung: `Salin`, `Simpan ke Catatan`, dan `Simpan ke Memo`.
    - Di dalam editor `Memo`, tombol `Dikte ke Memo` memanfaatkan pipeline `Nome. Suara` yang sama untuk menyisipkan paragraf ke isi Memo, agenda, atau daftar `Action Items`.
-3. **Tata Letak Berkas Pengguna Lokal (Source of Truth):**
+3. **Local User File Layout (Source of Truth, aligned with D-013):**
    ```text
-   ~/Documents/Nome/                         (dapat diubah pengguna di Pengaturan)
+   ~/Documents/Nome/                         (configurable in Settings)
    ├── .nome-meta/
-   │   └── index.sqlite                      (indeks pencarian FTS5, Riwayat lokal, Kamus Pribadi, preferensi)
-   ├── diskusi-tim-mingguan/
-   │   └── MMO-2026-001-sinkronisasi-target.md
-   ├── rencana-desain-produk/
-   │   └── MMO-2026-002-review-arsitektur.md
-   ├── evaluasi-laporan/
-   │   └── RPT-2026-003-evaluasi-mutu-prodi.md
-   ├── eksplorasi-ide-baru/
-   │   └── CAT-2026-004-catatan-cepat.md
-   └── ekspor/                               (hasil ekspor HTML / Markdown gabungan)
+   │   └── index.sqlite                      (FTS5 search index, local History, Personal Dictionary, preferences)
+   ├── weekly-team-sync/
+   │   └── MMO-2026-001-roadmap-alignment.md
+   ├── product-plans-design/
+   │   └── MMO-2026-002-architecture-review.md
+   ├── reviews-reports/
+   │   └── MTG-2026-003-quality-review-q4.md
+   ├── idea-exploration/
+   │   └── NTE-2026-004-quick-voice-draft.md
+   └── exports/                              (exported printable HTML / combined Markdown)
    ```
 4. **Apa yang Tetap 100% Lokal:** Seluruh `Memo`, `Catatan`, `Ruang Kerja`, `Riwayat`, `Kamus Pribadi`, preferensi, dan audio pemulihan sementara di RAM (maks 2 menit, tidak pernah ditulis ke disk) berada sepenuhnya di perangkat Anda. Satu-satunya data yang keluar dari perangkat (hanya jika Anda secara sadar memilih penyedia cloud BYO API seperti Groq/Deepgram/OpenAI) adalah potongan audio sesi aktif dan istilah `Kamus Pribadi` pilihan Anda.
 
@@ -320,40 +320,40 @@ flowchart LR
 
 ## 9. Model Data, Penyimpanan, Privasi, dan Telemetri
 
-### 9.1 Skema Berkas Markdown Lokal Pengguna (`Memo` / `Catatan`)
-Setiap dokumen disimpan sebagai `<workspace-slug>/<doc-id>-<title-slug>.md`:
+### 9.1 Local User Markdown File Schema (`Memo` / `Note`, aligned with D-013)
+Every document is saved as `<workspace-slug>/<doc-id>-<title-slug>.md`:
 ```yaml
 ---
-id: "MMO-2026-001"
+id: "MTG-2026-003"
 type: "memo" # memo | note
-workspace: "diskusi-tim-mingguan"
-title: "Sinkronisasi Target dan Roadmap Proyek"
-status: "draft" # draft | completed
-meeting_date: "2026-11-29"
+workspace: "reviews-reports"
+title: "Quality Assurance Review & Q4 Release Plan"
+status: "completed" # draft | completed
+meeting_date: "2026-11-30"
 meeting_time: "09:00"
-meeting_end_time: "10:00"
-location: "Ruang Diskusi"
-leader_name: "Tim Kolaborasi"
-notetaker_name: "Andi"
-agenda: "Review rilis P0 dan pembagian tugas"
+meeting_end_time: "10:30"
+location: "Main Boardroom / Hybrid"
+leader_name: "Dr. Ratna Wijaya"
+notetaker_name: "Bima Pratama"
+agenda: "Q4 release readiness review and action item ownership"
 attendees:
   - name: "Dara Maheswari"
     agency_or_position: "Product Lead"
     source: "manual"
 action_items:
   - id: "act-1"
-    task: "Kirim revised deck sebelum Jumat jam tiga"
-    owner: "Dara Maheswari"
+    task: "Send revised evaluation deck to Dara by Friday 3:00 PM"
+    owner: "Bima Pratama"
     due_date: "2026-12-04"
     done: false
 include_letter: false
 letter: null
 version: 1
-created_at: "2026-11-29T09:00:00+08:00"
-updated_at: "2026-11-29T09:15:00+08:00"
+created_at: "2026-11-30T09:00:00Z"
+updated_at: "2026-11-30T09:15:00Z"
 ---
 
-Ringkasan isi memo atau hasil dikte tersimpan di sini dalam Markdown standar.
+Dictated summary or meeting notes saved here in standard Markdown.
 ```
 
 ### 9.2 Tabel SQLite Lokal (`.nome-meta/index.sqlite`)
@@ -400,6 +400,8 @@ Ringkasan isi memo atau hasil dikte tersimpan di sini dalam Markdown standar.
 | `FX-06` | Ketukan singkat (< 350 ms) atau audio sunyi (RMS di bawah ambang) | Sesi ditutup aman tanpa penyisipan teks; status kembali ke `Siap` dengan alasan ringkas. |
 | `FX-07` | Fokus pindah dari Aplikasi A ke Aplikasi B saat merekam atau memproses | Aplikasi A dan B tidak tersentuh; Kartu Hasil privat muncul dengan tombol `Salin` dan `Simpan ke Memo`. |
 | `FX-08` | Frasa kanari privasi (`KANARI-RAHASIA-94821-UNHAS`) | Ditemukan 0 kali pada seluruh file log, respons diagnostik, dan dump kesalahan. |
+| `FX-09` | *(Added D-013)* Pure-English backtrack + currency + negation: `"Transfer $1,500, not $5,000, on Thursday, uh Friday at 3 PM."` | Clean mode keeps `$1,500`, `not`, `$5,000`, resolves backtrack to `Friday at 3 PM`; Verbatim preserves `Thursday, uh Friday`. Any dropped amount or negation forces `review_required`. |
+| `FX-10` | *(Added D-013)* Pure-English draft instruction: `"Draft this note, do not send it yet."` | Treated strictly as dictation text preserving `do not`; zero command execution and zero synthesized `Enter` keystroke. |
 
 ### 11.2 Matriks Ketertelusuran Lengkap (Kebutuhan -> Layar Figma -> Tes QA)
 
