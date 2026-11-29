@@ -90,6 +90,12 @@ All three concepts keep the `Nome.` brand mark untouched, avoid imitating "Wispr
 
 ---
 
-## 4. Phase 1 Decision Record (Awaiting User Selection)
+## 4. Phase 1 Decision Record (Approved by User)
 
-This section will be updated with the user's selected concept (and logged in `docs/DECISIONS.md`) before Phase 2 starts.
+**Chosen Direction (Decision D-007 & D-008, 2026-11-29):**
+The user selected a merged open-source direction combining **Concept 1 (`Nome. Suara`)**, **Concept 2's full `Memo` and `Ruang Kerja` UI**, and **Concept 3's zero-account local-first freedom**:
+- **Open-source & GitHub-installable:** MIT-licensed desktop application installable directly from GitHub without account registration or payment (`Rp 0`, zero paywalls).
+- **Faithful `Nome.` branding:** Retains the exact `Nome.` identity, palette (`#F8F7F3`, `#FF5347`, `#FFFFFF`, `#D9D9D9`, 4 Workspace pastels), `Inter` typography, 10 audio-bot mascots, and `Anda` register.
+- **Dual core focus:** Equal emphasis on (1) fast, safe system-wide voice dictation (`Nome. Suara`) and (2) structured local note-taking including the full `Memo`, `Ruang Kerja`, `Action Items`, and optional `Kop Surat Resmi` UI saved completely locally as user-owned Markdown files (indexed by SQLite).
+- **Independent product narrative:** All product documentation, UI, Figma presentation, and README describe `Nome.` on its own original merits without referencing competitors as inspiration or source templates.
+

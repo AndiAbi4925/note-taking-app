@@ -1,6 +1,6 @@
 # Project Status and Capabilities
 
-- **Current Phase:** Phase 1 (Research, Brand Integration, and Brainstorm) - deliverables committed, awaiting user concept selection (Question Window 1)
+- **Current Phase:** Phase 2 (PRD and User Flows) - authoring `docs/PRD.md` and `docs/USER_FLOWS.md` based on approved open-source local-first `Nome.` direction (D-007 to D-011)
 - **Last Updated:** 2026-11-29
 - **Repository:** `https://github.com/AndiAbi4925/note-taking-app.git` (local clone at `/Users/andiabi4925/.gemini/antigravity/scratch/note-taking-app`)
 - **Live Brand Reference:** `https://nome-front-end.vercel.app`
