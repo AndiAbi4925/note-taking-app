@@ -8,7 +8,7 @@
     "type": "git",
     "url": "https://github.com/AndiAbi4925/note-taking-app.git"
   },
-  "main": "dist-electron/main.js",
+  "main": "dist-electron/app/electron/main.js",
   "scripts": {
     "dev:server": "tsx server/src/index.ts",
     "dev:renderer": "vite --config app/vite.config.ts",
