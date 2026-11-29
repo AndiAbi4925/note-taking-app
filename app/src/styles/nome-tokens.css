@@ -1,0 +1,149 @@
+@import "tailwindcss";
+
+:root {
+  /* Verified Core Nome. Brand Tokens */
+  --bg-canvas: #F8F7F3;
+  --surface-card: #FFFFFF;
+  --surface-subtle: #FAFAFA;
+  --border-muted: #D9D9D9;
+  --text-main: #000000;
+  --text-secondary: #666666;
+  --text-muted: #737373;
+  --primary-accent: #FF5347;
+  --primary-hover: #E0453A;
+  --highlight-yellow: #FFD027;
+  --mascot-ink: #262625;
+
+  /* Verified Workspace Pastels & Status Pills */
+  --folder-lavender: #F0EEFF;
+  --folder-sky: #EAF4FE;
+  --folder-cream: #FEF6EC;
+  --folder-gray: #F4F4F3;
+  --badge-voice-bg: #F0EEFF;
+  --badge-voice-text: #5B45D9;
+  --badge-ai-bg: #E5F7FF;
+  --badge-ai-text: #0072B2;
+  --badge-done-bg: #E8F8EE;
+  --badge-done-text: #1B7A42;
+
+  /* Labeled Desktop & WCAG 2.2 AA Extension Tokens (D-005) */
+  --primary-cta-aa: #D4382D;
+  --primary-cta-aa-hover: #B82D23;
+  --primary-text-aa: #C93227;
+  --border-interactive: #8A8A87;
+  --surface-overlay-dark: #161615;
+  --status-warn-bg: #FEF3C7;
+  --status-warn-text: #92400E;
+  --status-error-bg: #FEE2E2;
+  --status-error-text: #991B1B;
+
+  /* Typography & Motion */
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  --motion-micro: 150ms;
+  --motion-panel: 220ms;
+  --ease-nome: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-micro: 0ms;
+    --motion-panel: 0ms;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  background-color: var(--bg-canvas);
+  color: var(--text-main);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+.nome-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-muted);
+  border-radius: 16px;
+  box-shadow: none;
+}
+
+.nome-card-active {
+  background-color: var(--surface-card);
+  border: 1.5px solid var(--text-main);
+  border-radius: 16px;
+  box-shadow: none;
+}
+
+.nome-btn-primary {
+  background-color: var(--primary-cta-aa);
+  color: #FFFFFF;
+  border-radius: 9999px;
+  font-weight: 700;
+  min-height: 42px;
+  padding: 0 20px;
+  transition: background-color var(--motion-micro) var(--ease-nome);
+}
+
+.nome-btn-primary:hover {
+  background-color: var(--primary-cta-aa-hover);
+}
+
+.nome-btn-dark {
+  background-color: #000000;
+  color: #FFFFFF;
+  border-radius: 9999px;
+  font-weight: 700;
+  min-height: 42px;
+  padding: 0 20px;
+}
+
+.nome-btn-secondary {
+  background-color: #FFFFFF;
+  color: #000000;
+  border: 1px solid var(--border-interactive);
+  border-radius: 9999px;
+  font-weight: 600;
+  min-height: 42px;
+  padding: 0 18px;
+}
+
+.nome-btn-danger {
+  background-color: var(--status-error-bg);
+  color: var(--status-error-text);
+  border: 1px solid var(--primary-text-aa);
+  border-radius: 9999px;
+  font-weight: 700;
+  min-height: 42px;
+  padding: 0 18px;
+}
+
+.nome-keycap {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  background-color: var(--bg-canvas);
+  border: 1px solid var(--border-interactive);
+  border-radius: 6px;
+  padding: 3px 8px;
+  box-shadow: 0 1px 0 var(--border-muted);
+}
+
+.nome-hud-pill {
+  background-color: var(--surface-overlay-dark);
+  color: var(--bg-canvas);
+  border: 1px solid #333330;
+  border-radius: 9999px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+}
+
+:focus-visible {
+  outline: 2.5px solid #000000;
+  outline-offset: 2px;
+}
