@@ -130,8 +130,8 @@ export class MemoRepository {
          FROM workspaces w
          LEFT JOIN memo_index m ON m.profile_id = w.profile_id AND m.workspace = w.slug
          WHERE w.profile_id = ?
-         GROUP BY w.slug, w.name, w.description, w.bg_hex, w.mascot_file
-         ORDER BY w.created_at ASC, w.name ASC`
+         GROUP BY w.rowid, w.slug, w.name, w.description, w.bg_hex, w.mascot_file
+         ORDER BY w.rowid ASC`
       )
       .all(this.profileId) as Array<{
       slug: string;

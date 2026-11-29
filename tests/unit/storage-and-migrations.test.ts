@@ -5,6 +5,7 @@ import path from 'node:path';
 import { NomeDatabase, SCHEMA_MIGRATIONS, type MigrationDef } from '../../server/src/storage/database';
 import { MemoRepository } from '../../server/src/storage/memoRepository';
 import { isValidIsoDate } from '../../server/src/storage/markdownFormat';
+import { deriveMemoTitleFromText } from '../../shared/textUtils';
 
 const tempDirs: string[] = [];
 
@@ -234,6 +235,37 @@ describe('Unit 2: Local Markdown User Files, SQLite FTS5 Index, and Migrations',
     expect(firstSeed).not.toBeNull();
     expect(secondSeed).toBeNull();
     expect(repo.listMemos()).toHaveLength(1);
+    db.close();
+  });
+
+  it('preserves canonical starter Workspace order and trims dictated Memo titles on word boundaries', () => {
+    const { root, dbPath } = createTempEnv();
+    const db = new NomeDatabase(dbPath);
+    db.ensureProfile('default', 'Personal', root);
+    const repo = new MemoRepository(db, 'default', root);
+
+    const slugs = repo.listWorkspaces().map((w) => w.slug);
+    expect(slugs).toEqual([
+      'weekly-team-sync',
+      'product-plans-design',
+      'reviews-reports',
+      'idea-exploration'
+    ]);
+
+    expect(
+      deriveMemoTitleFromText(
+        'Please send the revised deck to Dara on Friday at 3 PM. Approved budget is $1,500.'
+      )
+    ).toBe('Please send the revised deck to Dara on Friday at 3 PM');
+
+    expect(
+      deriveMemoTitleFromText(
+        'Please send the revised deck to Dara on Friday afternoon before the quarterly review',
+        48
+      )
+    ).toBe('Please send the revised deck to Dara on Friday');
+
+    expect(deriveMemoTitleFromText('   ')).toBe('Voice Dictation Memo');
     db.close();
   });
 });

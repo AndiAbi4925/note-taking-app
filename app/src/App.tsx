@@ -23,6 +23,7 @@ import type {
   WorkspaceSummary
 } from '../../shared/types';
 import { NOME_BRAND } from '../../shared/brand';
+import { deriveMemoTitleFromText } from '../../shared/textUtils';
 import { evaluatePreflightTarget, revalidateTargetForInsertion } from '../../server/src/session/focusGuard';
 import { LiveMicRecorder } from './lib/audioCapture';
 import { nomeApi } from './lib/api';
@@ -86,14 +87,29 @@ export const App: React.FC = () => {
   const [profiles, setProfiles] = useState<Array<{ id: string; name: string; workspaceRoot: string }>>([]);
 
   const timerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const recordingStartRef = useRef<number>(0);
   const recorderRef = useRef<LiveMicRecorder | null>(null);
   const lockedTargetRef = useRef<TargetSnapshot | null>(null);
   const externalTriggerRef = useRef<boolean>(false);
 
+  const clearToast = useCallback(() => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = null;
+    }
+    setToast(null);
+  }, []);
+
   const showToast = useCallback((msg: string) => {
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
     setToast(msg);
-    window.setTimeout(() => setToast(null), 3500);
+    toastTimerRef.current = window.setTimeout(() => {
+      toastTimerRef.current = null;
+      setToast(null);
+    }, 3500);
   }, []);
 
   const refreshData = useCallback(async () => {
@@ -431,7 +447,7 @@ export const App: React.FC = () => {
   };
 
   const handleSaveDictationToMemo = async (text: string, workspaceSlug = 'weekly-team-sync') => {
-    const titleSnippet = text.split(/[.!?]/)[0]?.trim().slice(0, 48) || 'Voice Dictation Memo';
+    const titleSnippet = deriveMemoTitleFromText(text, 60);
     await handleCreateMemo(workspaceSlug, text, titleSnippet);
     setRecovery(null);
   };
@@ -521,8 +537,8 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#F8F7F3] flex text-black">
-      {/* Left 240px Sidebar matching Figma Page 10 */}
-      <aside className="w-[248px] shrink-0 border-r border-[#D9D9D9] bg-[#F8F7F3] p-5 flex flex-col justify-between">
+      {/* Left 252px Sticky Sidebar matching Figma Page 10 */}
+      <aside className="w-[252px] shrink-0 sticky top-0 h-screen border-r border-[#D9D9D9] bg-[#F8F7F3] p-5 flex flex-col justify-between">
         <div className="space-y-6">
           <div className="px-1 pt-1">
             <img
@@ -540,18 +556,19 @@ export const App: React.FC = () => {
                   key={item.id}
                   type="button"
                   onClick={() => {
+                    clearToast();
                     setActiveMemo(null);
                     setNav(item.id);
                   }}
                   aria-current={active ? 'page' : undefined}
-                  className={`w-full flex items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm transition-colors cursor-pointer ${
+                  className={`w-full flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-sm text-left whitespace-nowrap transition-colors cursor-pointer ${
                     active
                       ? 'bg-white border-[1.5px] border-black font-bold text-black'
                       : 'text-[#666666] font-medium hover:bg-white/60 hover:text-black'
                   }`}
                 >
-                  {item.icon}
-                  {item.label}
+                  <span className="shrink-0">{item.icon}</span>
+                  <span>{item.label}</span>
                 </button>
               );
             })}
@@ -839,6 +856,7 @@ export const App: React.FC = () => {
             searchQuery={dictSearch}
             onSearchChange={setDictSearch}
             onAddTerm={async (term, locale, notes) => {
+              clearToast();
               await nomeApi.addDictionaryTerm(term, locale, notes);
               await refreshData();
               showToast(`Added "${term.trim()}" to Personal Dictionary.`);
