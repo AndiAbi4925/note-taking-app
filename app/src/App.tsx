@@ -50,6 +50,10 @@ export const App: React.FC = () => {
     accessibility: 'denied',
     platform: 'darwin'
   });
+  const [fnWatcherStatus, setFnWatcherStatus] = useState<{ active: boolean; reason: string }>({
+    active: false,
+    reason: 'initializing'
+  });
   const [devices, setDevices] = useState<AudioDeviceInfo[]>([]);
   const [workspaces, setWorkspaces] = useState<WorkspaceSummary[]>([]);
   const [memos, setMemos] = useState<MemoDocument[]>([]);
@@ -89,15 +93,20 @@ export const App: React.FC = () => {
 
   const timerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
+  const hudAutoClearTimerRef = useRef<number | null>(null);
   const recordingStartRef = useRef<number>(0);
   const recorderRef = useRef<LiveMicRecorder | null>(null);
   const lockedTargetRef = useRef<TargetSnapshot | null>(null);
   const externalTriggerRef = useRef<boolean>(false);
+  const handsFreeRef = useRef<boolean>(false);
+  const isStartingRef = useRef<boolean>(false);
+  const pendingReleaseRef = useRef<boolean>(false);
   const ipcActionsRef = useRef<{
     hudState: HudVisualState;
     defaultWorkspace: string;
-    startDictation: (fromExternalHotkey?: boolean) => Promise<void>;
+    startDictation: (fromExternalHotkey?: boolean, handsFree?: boolean) => Promise<void>;
     finishDictation: () => Promise<void>;
+    cancelDictation: () => void;
     createMemo: (slug: string) => Promise<void>;
   } | null>(null);
 
@@ -166,9 +175,14 @@ export const App: React.FC = () => {
   }, [selectedWorkspace, memoStatusFilter, memoSearch, historySearch, dictSearch]);
 
   const refreshHardwareStatus = useCallback(async () => {
-    const [perms, rawDevs] = await Promise.all([nomeApi.getPermissions(), nomeApi.listAudioDevices()]);
+    const [perms, rawDevs, fnStatus] = await Promise.all([
+      nomeApi.getPermissions(),
+      nomeApi.listAudioDevices(),
+      nomeApi.getFnWatcherStatus()
+    ]);
     setPermissions(perms);
     setDevices(normalizeAudioDevices(rawDevs));
+    setFnWatcherStatus(fnStatus);
     return perms;
   }, []);
 
@@ -176,21 +190,35 @@ export const App: React.FC = () => {
     async (pane: 'microphone' | 'accessibility'): Promise<PermissionStatus> => {
       const updated = await nomeApi.requestPermission(pane);
       setPermissions(updated);
-      const rawDevs = await nomeApi.listAudioDevices();
+      const [rawDevs, fnStatus] = await Promise.all([nomeApi.listAudioDevices(), nomeApi.getFnWatcherStatus()]);
       setDevices(normalizeAudioDevices(rawDevs));
+      setFnWatcherStatus(fnStatus);
       return updated;
     },
     []
   );
 
+  const handleRequestFnAccess = useCallback(async () => {
+    const res = await nomeApi.requestFnAccess();
+    setFnWatcherStatus(res.status);
+    setPermissions(res.permissions);
+    if (res.status.active) {
+      showToast('Fn key monitor is active. Hold Fn anywhere to dictate.');
+    } else {
+      showToast('Enable Nome. Desktop in macOS Input Monitoring and Accessibility, then click Refresh.');
+    }
+    return res.status;
+  }, [showToast]);
+
   const boot = useCallback(async () => {
     try {
       setLoading(true);
       const gwInfo = await nomeApi.init();
-      const [health, perms, rawDevs] = await Promise.all([
+      const [health, perms, rawDevs, fnStatus] = await Promise.all([
         nomeApi.getHealth(),
         nomeApi.getPermissions(),
-        nomeApi.listAudioDevices()
+        nomeApi.listAudioDevices(),
+        nomeApi.getFnWatcherStatus()
       ]);
       setBuildInfo({
         version: health.buildVersion || gwInfo.version,
@@ -200,6 +228,7 @@ export const App: React.FC = () => {
       });
       setPermissions(perms);
       setDevices(normalizeAudioDevices(rawDevs));
+      setFnWatcherStatus(fnStatus);
       await refreshData();
       setBootError(null);
     } catch (err) {
@@ -245,7 +274,7 @@ export const App: React.FC = () => {
     }
   }, [selectedWorkspace, memoStatusFilter, memoSearch, historySearch, dictSearch]);
 
-  // Listen to Electron tray navigation and global dictation triggers (stable single subscription)
+  // Listen to Electron tray navigation, Fn watcher status, and global dictation triggers (stable single subscription)
   useEffect(() => {
     if (!window.nomeDesktop) return;
     const unsubNav = window.nomeDesktop.onNavigate((target) => {
@@ -260,19 +289,100 @@ export const App: React.FC = () => {
         void ipcActionsRef.current?.createMemo(ws);
       }
     });
+    const unsubFnStatus = window.nomeDesktop.onFnWatcherStatus((status) => {
+      setFnWatcherStatus(status);
+    });
     const unsubDict = window.nomeDesktop.onGlobalDictateTrigger((payload) => {
-      const state = ipcActionsRef.current?.hudState ?? 'Ready';
-      if (state === 'Listening' || state === 'NearCap') {
-        void ipcActionsRef.current?.finishDictation();
-      } else {
-        void ipcActionsRef.current?.startDictation(payload.trigger === 'hotkey');
+      const actions = ipcActionsRef.current;
+      if (!actions) return;
+      const state = actions.hudState;
+      const isListening = state === 'Listening' || state === 'NearCap';
+      const isExternal = payload.external ?? (payload.trigger === 'hotkey');
+
+      switch (payload.trigger) {
+        case 'fn_hold_start': {
+          if (!isListening && state !== 'Processing' && !isStartingRef.current) {
+            pendingReleaseRef.current = false;
+            handsFreeRef.current = false;
+            void actions.startDictation(isExternal, false);
+          }
+          break;
+        }
+        case 'fn_hold_end': {
+          if (isStartingRef.current && !handsFreeRef.current) {
+            pendingReleaseRef.current = true;
+          } else if (isListening && !handsFreeRef.current) {
+            void actions.finishDictation();
+          }
+          break;
+        }
+        case 'handsfree_lock': {
+          handsFreeRef.current = true;
+          pendingReleaseRef.current = false;
+          if (isListening) {
+            setHudMessage('Hands-free active (tap Fn or Esc to stop)');
+          }
+          break;
+        }
+        case 'handsfree_toggle': {
+          if (isListening) {
+            handsFreeRef.current = false;
+            void actions.finishDictation();
+          } else if (state !== 'Processing' && !isStartingRef.current) {
+            handsFreeRef.current = true;
+            pendingReleaseRef.current = false;
+            void actions.startDictation(isExternal, true);
+          }
+          break;
+        }
+        case 'fn_tap': {
+          if (isListening && handsFreeRef.current) {
+            handsFreeRef.current = false;
+            void actions.finishDictation();
+          }
+          break;
+        }
+        case 'escape': {
+          if (isListening || state === 'Processing' || isStartingRef.current) {
+            pendingReleaseRef.current = false;
+            handsFreeRef.current = false;
+            actions.cancelDictation();
+          }
+          break;
+        }
+        case 'hotkey':
+        case 'tray':
+        default: {
+          if (isListening) {
+            handsFreeRef.current = false;
+            void actions.finishDictation();
+          } else if (state !== 'Processing' && !isStartingRef.current) {
+            handsFreeRef.current = true;
+            pendingReleaseRef.current = false;
+            void actions.startDictation(isExternal, true);
+          }
+          break;
+        }
       }
     });
     return () => {
       unsubNav();
+      unsubFnStatus();
       unsubDict();
     };
   }, [clearToast]);
+
+  // Sync always-on-top non-focus-stealing system HUD window when dictating over external apps
+  useEffect(() => {
+    if (!window.nomeDesktop?.updateFloatingHud) return;
+    void window.nomeDesktop.updateFloatingHud({
+      state: hudState,
+      message: hudMessage,
+      elapsedSec,
+      rmsLevel,
+      external: externalTriggerRef.current
+    });
+  }, [hudState, hudMessage, elapsedSec, rmsLevel]);
 
   // Global Esc cancellation during active recording (U07)
   useEffect(() => {
@@ -292,86 +402,125 @@ export const App: React.FC = () => {
     }
   };
 
-  const startDictation = async (fromExternalHotkey = false) => {
-    if (hudState === 'Listening' || hudState === 'Processing') return;
+  const clearHudAutoReset = () => {
+    if (hudAutoClearTimerRef.current !== null) {
+      window.clearTimeout(hudAutoClearTimerRef.current);
+      hudAutoClearTimerRef.current = null;
+    }
+  };
+
+  const scheduleExternalHudReset = (delayMs = 3600) => {
+    clearHudAutoReset();
+    hudAutoClearTimerRef.current = window.setTimeout(() => {
+      hudAutoClearTimerRef.current = null;
+      externalTriggerRef.current = false;
+      setHudState('Ready');
+      setHudMessage('Ready to dictate');
+    }, delayMs);
+  };
+
+  const startDictation = async (fromExternalHotkey = false, handsFree = true) => {
+    if (isStartingRef.current || hudState === 'Listening' || hudState === 'Processing') return;
+    isStartingRef.current = true;
+    handsFreeRef.current = handsFree;
+    clearHudAutoReset();
     setRecovery(null);
 
-    // DEF-201 / DEF-202: Run engine preflight (offline cloud, missing BYO key, voluntary soft cap) before opening mic
-    const provider = settings?.provider ?? 'local';
-    const preflight = await nomeApi.checkPreflight({
-      provider,
-      clientOffline: typeof navigator !== 'undefined' && navigator.onLine === false
-    });
-    if (!preflight.ok) {
-      setHudState(preflight.code === 'OFFLINE_CLOUD_PROVIDER' ? 'OfflineOrError' : 'Blocked');
-      setHudMessage(preflight.message ?? 'Speech engine preflight blocked recording.');
-      return;
-    }
+    try {
+      // DEF-201 / DEF-202: Run engine preflight (offline cloud, missing BYO key, voluntary soft cap) before opening mic
+      const provider = settings?.provider ?? 'local';
+      const preflight = await nomeApi.checkPreflight({
+        provider,
+        clientOffline: typeof navigator !== 'undefined' && navigator.onLine === false
+      });
+      if (!preflight.ok) {
+        externalTriggerRef.current = fromExternalHotkey;
+        setHudState(preflight.code === 'OFFLINE_CLOUD_PROVIDER' ? 'OfflineOrError' : 'Blocked');
+        setHudMessage(preflight.message ?? 'Speech engine preflight blocked recording.');
+        if (fromExternalHotkey) scheduleExternalHudReset(3600);
+        return;
+      }
 
-    // DEF-203: Capture and lock TargetSnapshot at start when triggered externally
-    externalTriggerRef.current = fromExternalHotkey;
-    lockedTargetRef.current =
-      fromExternalHotkey && window.nomeDesktop ? await window.nomeDesktop.captureTargetSnapshot() : null;
-    const targetCheck = evaluatePreflightTarget(lockedTargetRef.current);
-    if (!targetCheck.allowRecording) {
-      setHudState('Blocked');
-      setHudMessage(targetCheck.explanation ?? 'Secure field blocked.');
-      return;
-    }
+      // DEF-203: Capture and lock TargetSnapshot at start when triggered externally
+      externalTriggerRef.current = fromExternalHotkey;
+      lockedTargetRef.current =
+        fromExternalHotkey && window.nomeDesktop ? await window.nomeDesktop.captureTargetSnapshot() : null;
+      const targetCheck = evaluatePreflightTarget(lockedTargetRef.current);
+      if (!targetCheck.allowRecording) {
+        setHudState('Blocked');
+        setHudMessage(targetCheck.explanation ?? 'Secure field blocked.');
+        if (fromExternalHotkey) scheduleExternalHudReset(3600);
+        return;
+      }
 
-    // DEF-201: Capture real 16kHz PCM16 microphone audio when using live ASR providers
-    if (provider !== 'local') {
-      if (permissions.microphone !== 'granted') {
-        const updatedPerms = await handleRequestPermission('microphone');
-        if (updatedPerms.microphone !== 'granted') {
+      // DEF-201: Capture real 16kHz PCM16 microphone audio when using live ASR providers
+      if (provider !== 'local') {
+        if (permissions.microphone !== 'granted') {
+          const updatedPerms = await handleRequestPermission('microphone');
+          if (updatedPerms.microphone !== 'granted') {
+            setHudState('Blocked');
+            setHudMessage('Allow Microphone in Settings to record live voice.');
+            if (fromExternalHotkey) scheduleExternalHudReset(3600);
+            return;
+          }
+        }
+        const chosenMic = devices.find((d) => d.id === settings?.selectedMicId);
+        const rec = new LiveMicRecorder();
+        try {
+          const started = await rec.start({
+            deviceId: settings?.selectedMicId,
+            deviceName: chosenMic?.name,
+            onRms: (rms) => setRmsLevel(Math.min(1, rms * 5)),
+            onDisconnected: (partialClip) => {
+              stopTimer();
+              void finishDictation(undefined, partialClip.pcm16Base64, true);
+            }
+          });
+          recorderRef.current = started ? rec : null;
+        } catch {
           setHudState('Blocked');
-          setHudMessage('Allow Microphone in Settings to record live voice.');
+          setHudMessage('Microphone permission denied or unavailable.');
+          if (fromExternalHotkey) scheduleExternalHudReset(3600);
           return;
         }
       }
-      const chosenMic = devices.find((d) => d.id === settings?.selectedMicId);
-      const rec = new LiveMicRecorder();
-      try {
-        const started = await rec.start({
-          deviceId: settings?.selectedMicId,
-          deviceName: chosenMic?.name,
-          onRms: (rms) => setRmsLevel(Math.min(1, rms * 5)),
-          onDisconnected: (partialClip) => {
-            stopTimer();
-            void finishDictation(undefined, partialClip.pcm16Base64, true);
-          }
-        });
-        recorderRef.current = started ? rec : null;
-      } catch {
-        setHudState('Blocked');
-        setHudMessage('Microphone permission denied or unavailable.');
-        return;
-      }
+
+      playSoundCue('start');
+      setElapsedSec(0);
+      setHudState('Listening');
+      setHudMessage(
+        handsFree ? 'Listening... (tap Fn or Esc to stop)' : `Listening... Release ${settings?.pushToTalkShortcut ?? 'Fn'} to insert`
+      );
+      recordingStartRef.current = Date.now();
+      stopTimer();
+      timerRef.current = window.setInterval(() => {
+        const sec = Math.floor((Date.now() - recordingStartRef.current) / 1000);
+        setElapsedSec(sec);
+        if (!recorderRef.current) {
+          setRmsLevel(0.35 + ((sec * 17) % 10) * 0.06);
+        }
+        if (sec >= 300) {
+          void finishDictation();
+        } else if (sec >= 270) {
+          setHudState('NearCap');
+          setHudMessage(`Approaching 5 min cap (${300 - sec}s left)`);
+        }
+      }, 300);
+    } finally {
+      isStartingRef.current = false;
     }
 
-    playSoundCue('start');
-    setElapsedSec(0);
-    setHudState('Listening');
-    setHudMessage('Listening...');
-    recordingStartRef.current = Date.now();
-    stopTimer();
-    timerRef.current = window.setInterval(() => {
-      const sec = Math.floor((Date.now() - recordingStartRef.current) / 1000);
-      setElapsedSec(sec);
-      if (!recorderRef.current) {
-        setRmsLevel(0.35 + ((sec * 17) % 10) * 0.06);
-      }
-      if (sec >= 300) {
-        void finishDictation();
-      } else if (sec >= 270) {
-        setHudState('NearCap');
-        setHudMessage(`Approaching 5 min cap (${300 - sec}s left)`);
-      }
-    }, 300);
+    if (pendingReleaseRef.current && !handsFreeRef.current) {
+      pendingReleaseRef.current = false;
+      void finishDictation();
+    }
   };
 
   const cancelDictation = () => {
     stopTimer();
+    clearHudAutoReset();
+    pendingReleaseRef.current = false;
+    handsFreeRef.current = false;
     recorderRef.current?.cancel();
     recorderRef.current = null;
     lockedTargetRef.current = null;
@@ -384,6 +533,11 @@ export const App: React.FC = () => {
 
   const finishDictation = async (overrideText?: string, overridePcm16Base64?: string, partial = false) => {
     stopTimer();
+    clearHudAutoReset();
+    pendingReleaseRef.current = false;
+    handsFreeRef.current = false;
+    const wasExternal = externalTriggerRef.current;
+
     let capturedBase64 = overridePcm16Base64;
     if (!capturedBase64 && recorderRef.current) {
       const clip = recorderRef.current.stop();
@@ -410,7 +564,7 @@ export const App: React.FC = () => {
 
       // DEF-203: Fail-closed focus revalidation + safe Enter-free plain-text insert for external hotkey sessions
       if (
-        externalTriggerRef.current &&
+        wasExternal &&
         window.nomeDesktop &&
         result.deliveryEligibility === 'auto_insert' &&
         !partial
@@ -420,14 +574,11 @@ export const App: React.FC = () => {
         if (focusDecision.allowAutoInsert && currentTarget) {
           const insertRes = await window.nomeDesktop.insertPlainText(result.selectedText);
           if (insertRes.status === 'inserted') {
+            playSoundCue('done');
             setHudState('Inserted');
             setHudMessage(`Inserted into ${currentTarget.appName}`);
             lockedTargetRef.current = null;
-            externalTriggerRef.current = false;
-            window.setTimeout(() => {
-              setHudState('Ready');
-              setHudMessage('Ready to dictate');
-            }, 2000);
+            scheduleExternalHudReset(2000);
             return;
           }
           setRecovery({
@@ -440,6 +591,8 @@ export const App: React.FC = () => {
           });
           setHudState('Ready');
           setHudMessage('Held in private Result Card');
+          externalTriggerRef.current = false;
+          void window.nomeDesktop.revealWindow();
           return;
         }
         setRecovery({
@@ -452,6 +605,8 @@ export const App: React.FC = () => {
         });
         setHudState('Ready');
         setHudMessage('Held in private Result Card');
+        externalTriggerRef.current = false;
+        void window.nomeDesktop.revealWindow();
         return;
       }
 
@@ -478,16 +633,17 @@ export const App: React.FC = () => {
         canRetryFromRam: false
       });
 
-      window.setTimeout(() => {
-        setHudState('Ready');
-        setHudMessage('Ready to dictate');
-      }, 2200);
+      if (wasExternal) {
+        void window.nomeDesktop?.revealWindow();
+      }
+
+      scheduleExternalHudReset(2200);
     } catch (err) {
       setHudState('OfflineOrError');
       setHudMessage(err instanceof Error ? err.message : 'Speech engine error');
+      if (wasExternal) scheduleExternalHudReset(3600);
     } finally {
       lockedTargetRef.current = null;
-      externalTriggerRef.current = false;
     }
   };
 
@@ -565,6 +721,7 @@ export const App: React.FC = () => {
     defaultWorkspace: workspaces[0]?.slug ?? 'weekly-team-sync',
     startDictation,
     finishDictation,
+    cancelDictation,
     createMemo: (slug: string) => handleCreateMemo(slug)
   };
 
@@ -1003,6 +1160,7 @@ export const App: React.FC = () => {
           <SettingsView
             settings={settings}
             permissions={permissions}
+            fnWatcherStatus={fnWatcherStatus}
             devices={devices}
             usageSummary={usageSummary}
             buildVersion={buildInfo.version}
@@ -1010,6 +1168,7 @@ export const App: React.FC = () => {
             platform={buildInfo.platform}
             arch={buildInfo.arch}
             profiles={profiles}
+            onRequestFnAccess={handleRequestFnAccess}
             onCreateProfile={async (name) => {
               await nomeApi.createProfile(name);
               await refreshData();

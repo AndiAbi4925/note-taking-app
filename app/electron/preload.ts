@@ -1,6 +1,19 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { AudioDeviceInfo, PermissionStatus, SpeechProviderId, TargetSnapshot } from '../../shared/types';
 
+export interface FnWatcherStatus {
+  active: boolean;
+  reason: string;
+}
+
+export interface FloatingHudPayload {
+  state: string;
+  message: string;
+  elapsedSec: number;
+  rmsLevel: number;
+  external: boolean;
+}
+
 export interface NomeDesktopBridge {
   getGatewayInfo: () => Promise<{
     url: string;
@@ -13,6 +26,10 @@ export interface NomeDesktopBridge {
   }>;
   getPermissions: () => Promise<PermissionStatus>;
   requestPermission: (pane: 'microphone' | 'accessibility') => Promise<PermissionStatus>;
+  getFnWatcherStatus: () => Promise<FnWatcherStatus>;
+  requestFnAccess: () => Promise<{ status: FnWatcherStatus; permissions: PermissionStatus }>;
+  updateFloatingHud: (payload: FloatingHudPayload) => Promise<{ ok: boolean }>;
+  revealWindow: () => Promise<{ ok: boolean }>;
   listAudioDevices: () => Promise<AudioDeviceInfo[]>;
   captureTargetSnapshot: () => Promise<TargetSnapshot | null>;
   insertPlainText: (text: string) => Promise<{ status: string; detail?: string }>;
@@ -32,7 +49,8 @@ export interface NomeDesktopBridge {
     token: string;
   }>;
   setLaunchAtLogin: (enabled: boolean) => Promise<{ ok: boolean }>;
-  onGlobalDictateTrigger: (cb: (payload: { trigger: string }) => void) => () => void;
+  onGlobalDictateTrigger: (cb: (payload: { trigger: string; external?: boolean }) => void) => () => void;
+  onFnWatcherStatus: (cb: (status: FnWatcherStatus) => void) => () => void;
   onNavigate: (cb: (target: string) => void) => () => void;
   onShortcutsPaused: (cb: (paused: boolean) => void) => () => void;
 }
@@ -41,6 +59,10 @@ const api: NomeDesktopBridge = {
   getGatewayInfo: () => ipcRenderer.invoke('nome:gateway-info'),
   getPermissions: () => ipcRenderer.invoke('nome:permissions'),
   requestPermission: (pane) => ipcRenderer.invoke('nome:request-permission', pane),
+  getFnWatcherStatus: () => ipcRenderer.invoke('nome:fn-watcher-status'),
+  requestFnAccess: () => ipcRenderer.invoke('nome:request-fn-access'),
+  updateFloatingHud: (payload) => ipcRenderer.invoke('nome:update-floating-hud', payload),
+  revealWindow: () => ipcRenderer.invoke('nome:reveal-window'),
   listAudioDevices: () => ipcRenderer.invoke('nome:devices'),
   captureTargetSnapshot: () => ipcRenderer.invoke('nome:snapshot-target'),
   insertPlainText: (text) => ipcRenderer.invoke('nome:insert-text', text),
@@ -55,9 +77,14 @@ const api: NomeDesktopBridge = {
   switchProfile: (profileId, workspaceRoot) => ipcRenderer.invoke('nome:switch-profile', profileId, workspaceRoot),
   setLaunchAtLogin: (enabled) => ipcRenderer.invoke('nome:set-launch-at-login', enabled),
   onGlobalDictateTrigger: (cb) => {
-    const listener = (_e: Electron.IpcRendererEvent, payload: { trigger: string }) => cb(payload);
+    const listener = (_e: Electron.IpcRendererEvent, payload: { trigger: string; external?: boolean }) => cb(payload);
     ipcRenderer.on('nome:global-dictate-trigger', listener);
     return () => ipcRenderer.removeListener('nome:global-dictate-trigger', listener);
+  },
+  onFnWatcherStatus: (cb) => {
+    const listener = (_e: Electron.IpcRendererEvent, status: FnWatcherStatus) => cb(status);
+    ipcRenderer.on('nome:fn-watcher-status', listener);
+    return () => ipcRenderer.removeListener('nome:fn-watcher-status', listener);
   },
   onNavigate: (cb) => {
     const listener = (_e: Electron.IpcRendererEvent, target: string) => cb(target);

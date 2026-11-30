@@ -278,6 +278,19 @@ class NomeApiClient {
     return { microphone: 'granted', accessibility: 'granted', platform: 'darwin' };
   }
 
+  public async getFnWatcherStatus(): Promise<{ active: boolean; reason: string }> {
+    if (window.nomeDesktop) return window.nomeDesktop.getFnWatcherStatus();
+    return { active: true, reason: 'browser_preview' };
+  }
+
+  public async requestFnAccess(): Promise<{ status: { active: boolean; reason: string }; permissions: PermissionStatus }> {
+    if (window.nomeDesktop) return window.nomeDesktop.requestFnAccess();
+    return {
+      status: { active: true, reason: 'browser_preview' },
+      permissions: { microphone: 'granted', accessibility: 'granted', platform: 'darwin' }
+    };
+  }
+
   public async listAudioDevices(): Promise<AudioDeviceInfo[]> {
     if (window.nomeDesktop) return window.nomeDesktop.listAudioDevices();
     return [{ id: 'system-default', name: 'System Default Microphone', isDefault: true }];

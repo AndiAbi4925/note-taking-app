@@ -232,6 +232,128 @@ func insertPlainText(base64Text: String) {
     emitJSON(InsertResultOutput(status: "inserted", detail: "Inserted via guarded plain-text paste (0 Enter events)."))
 }
 
+final class FnKeyWatcherState {
+    var eventTap: CFMachPort?
+    var fnDown = false
+    var comboUsed = false
+    var pttActive = false
+    var holdWorkItem: DispatchWorkItem?
+    var lastTapTime: TimeInterval = 0
+}
+
+let fnWatcherState = FnKeyWatcherState()
+
+func emitWatchEvent(_ event: String, ok: Bool? = nil, reason: String? = nil) {
+    var payload: [String: Any] = ["event": event]
+    if let ok = ok { payload["ok"] = ok }
+    if let reason = reason { payload["reason"] = reason }
+    if let data = try? JSONSerialization.data(withJSONObject: payload),
+       let line = String(data: data, encoding: .utf8) {
+        print(line)
+        fflush(stdout)
+    }
+}
+
+func watchFnKey() {
+    setbuf(stdout, nil)
+
+    let eventsMask: CGEventMask =
+        (1 << CGEventType.flagsChanged.rawValue) |
+        (1 << CGEventType.keyDown.rawValue)
+
+    let callback: CGEventTapCallBack = { _, type, event, _ in
+        if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+            if let tap = fnWatcherState.eventTap {
+                CGEvent.tapEnable(tap: tap, enable: true)
+            }
+            return Unmanaged.passUnretained(event)
+        }
+
+        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+
+        if type == .flagsChanged {
+            let flags = event.flags
+            let fnPressed = flags.contains(.maskSecondaryFn)
+            let isFnKey = (keyCode == 63 || keyCode == 179)
+            let otherMods: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift]
+            let noOtherMods = flags.intersection(otherMods).isEmpty
+
+            if isFnKey && fnPressed && noOtherMods && !fnWatcherState.fnDown {
+                fnWatcherState.fnDown = true
+                fnWatcherState.comboUsed = false
+                fnWatcherState.pttActive = false
+                fnWatcherState.holdWorkItem?.cancel()
+
+                let work = DispatchWorkItem {
+                    if fnWatcherState.fnDown && !fnWatcherState.comboUsed {
+                        fnWatcherState.pttActive = true
+                        emitWatchEvent("fn_hold_start")
+                    }
+                }
+                fnWatcherState.holdWorkItem = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.13, execute: work)
+            } else if !fnPressed && fnWatcherState.fnDown {
+                fnWatcherState.fnDown = false
+                fnWatcherState.holdWorkItem?.cancel()
+                fnWatcherState.holdWorkItem = nil
+
+                if fnWatcherState.pttActive {
+                    fnWatcherState.pttActive = false
+                    emitWatchEvent("fn_hold_end")
+                } else if !fnWatcherState.comboUsed {
+                    let now = Date().timeIntervalSince1970
+                    if now - fnWatcherState.lastTapTime <= 0.38 {
+                        fnWatcherState.lastTapTime = 0
+                        emitWatchEvent("handsfree_toggle")
+                    } else {
+                        fnWatcherState.lastTapTime = now
+                        emitWatchEvent("fn_tap")
+                    }
+                }
+            }
+        } else if type == .keyDown {
+            if keyCode == 53 {
+                // Global Escape key cancels active dictation
+                emitWatchEvent("escape")
+            } else if fnWatcherState.fnDown {
+                fnWatcherState.holdWorkItem?.cancel()
+                fnWatcherState.holdWorkItem = nil
+                fnWatcherState.comboUsed = true
+                if keyCode == 49 {
+                    // Fn + Space: if hold-to-talk already began, lock into hands-free; otherwise toggle hands-free
+                    if fnWatcherState.pttActive {
+                        fnWatcherState.pttActive = false
+                        emitWatchEvent("handsfree_lock")
+                    } else {
+                        emitWatchEvent("handsfree_toggle")
+                    }
+                }
+            }
+        }
+
+        return Unmanaged.passUnretained(event)
+    }
+
+    guard let tap = CGEvent.tapCreate(
+        tap: .cgSessionEventTap,
+        place: .headInsertEventTap,
+        options: .listenOnly,
+        eventsOfInterest: eventsMask,
+        callback: callback,
+        userInfo: nil
+    ) else {
+        emitWatchEvent("watcher_status", ok: false, reason: "permission_required")
+        return
+    }
+
+    fnWatcherState.eventTap = tap
+    let runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+    CFRunLoopAddSource(CFRunLoopGetCurrent(), runLoopSource, .commonModes)
+    CGEvent.tapEnable(tap: tap, enable: true)
+    emitWatchEvent("watcher_status", ok: true, reason: "cgevent_tap_active")
+    CFRunLoopRun()
+}
+
 let args = CommandLine.arguments
 let command = args.count > 1 ? args[1] : "permissions"
 
@@ -245,6 +367,11 @@ case "snapshot":
 case "insert-text":
     let payload = args.count > 2 ? args[2] : ""
     insertPlainText(base64Text: payload)
+case "watch-fn":
+    watchFnKey()
+case "request-input-monitoring":
+    let granted = CGRequestListenEventAccess()
+    emitJSON(["granted": granted])
 default:
     emitJSON(["error": "unknown_command", "command": command])
 }

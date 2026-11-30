@@ -13,6 +13,7 @@ import { LiveMicRecorder, resolveSelectedMicId, rmsToDbfs } from '../lib/audioCa
 interface SettingsViewProps {
   settings: AppSettings;
   permissions: PermissionStatus;
+  fnWatcherStatus?: { active: boolean; reason: string };
   devices: AudioDeviceInfo[];
   usageSummary: {
     totalSessions: number;
@@ -30,6 +31,7 @@ interface SettingsViewProps {
   onCreateProfile?: (name: string) => Promise<void>;
   onSwitchProfile?: (profileId: string, workspaceRoot: string) => Promise<void>;
   onToggleLaunchAtLogin?: (enabled: boolean) => Promise<void>;
+  onRequestFnAccess?: () => Promise<{ active: boolean; reason: string }>;
   onUpdateSettings: (patch: Partial<AppSettings>) => Promise<string | undefined>;
   onSaveProviderKey: (provider: SpeechProviderId, key: string) => Promise<void>;
   onClearProviderKey: (provider: SpeechProviderId) => Promise<void>;
@@ -79,6 +81,7 @@ const PROVIDERS: Array<{ id: SpeechProviderId; title: string; desc: string; need
 export const SettingsView: React.FC<SettingsViewProps> = ({
   settings,
   permissions,
+  fnWatcherStatus,
   devices,
   usageSummary,
   buildVersion,
@@ -89,6 +92,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onCreateProfile,
   onSwitchProfile,
   onToggleLaunchAtLogin,
+  onRequestFnAccess,
   onUpdateSettings,
   onSaveProviderKey,
   onClearProviderKey,
@@ -366,6 +370,46 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <button type="button" onClick={() => void applyShortcuts()} className="nome-btn-secondary text-xs cursor-pointer">
             Validate &amp; Save Shortcuts
           </button>
+
+          {platform === 'darwin' && (
+            <div className="space-y-1.5 pt-1">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#F8F7F3] px-3.5 py-2.5 text-xs">
+                <div className="flex items-center gap-2">
+                  <span>Fn Key Monitor:</span>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
+                      fnWatcherStatus?.active
+                        ? 'bg-[#E8F8EE] text-[#1B7A42]'
+                        : fnWatcherStatus?.reason === 'paused'
+                          ? 'bg-[#EAE9E4] text-[#666666]'
+                          : 'bg-[#FEF3C7] text-[#92400E]'
+                    }`}
+                  >
+                    {fnWatcherStatus?.active
+                      ? 'Active'
+                      : fnWatcherStatus?.reason === 'paused'
+                        ? 'Paused'
+                        : 'Needs Permission'}
+                  </span>
+                </div>
+                {!fnWatcherStatus?.active && fnWatcherStatus?.reason !== 'paused' && onRequestFnAccess && (
+                  <button
+                    type="button"
+                    onClick={() => void onRequestFnAccess()}
+                    className="rounded-full bg-[#D4382D] px-3 py-1 font-semibold text-white cursor-pointer"
+                  >
+                    Enable Fn Key
+                  </button>
+                )}
+              </div>
+              <p className="text-[11px] text-[#666666] leading-relaxed">
+                Hold <span className="font-mono text-black">Fn</span> to talk, press{' '}
+                <span className="font-mono text-black">Fn+Space</span> (or double-tap{' '}
+                <span className="font-mono text-black">Fn</span>) for hands-free, or use{' '}
+                <span className="font-mono text-black">Cmd+Shift+Space</span> anytime.
+              </p>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-3 text-xs pt-2">
             <label className="space-y-1">

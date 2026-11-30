@@ -8,11 +8,13 @@ import {
   Menu,
   nativeImage,
   safeStorage,
+  screen,
   session,
   shell,
   systemPreferences,
   Tray
 } from 'electron';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -21,14 +23,36 @@ import { startLocalGateway, type RunningGateway } from '../../server/src/gateway
 import { getOsSettingsDeepLink, PlatformNativeBridge } from '../../native/win-helper/platformBridge';
 import { SecretVault } from './secretVault';
 
+export interface FnWatcherStatus {
+  active: boolean;
+  reason: string;
+}
+
+export interface FloatingHudPayload {
+  state: string;
+  message: string;
+  elapsedSec: number;
+  rmsLevel: number;
+  external: boolean;
+}
+
 let mainWindow: BrowserWindow | null = null;
+let hudWindow: BrowserWindow | null = null;
+let hudWindowReady = false;
+let pendingHudPayload: FloatingHudPayload | null = null;
 let tray: Tray | null = null;
 let gateway: RunningGateway | null = null;
+let fnWatcherProc: ChildProcess | null = null;
+let fnWatcherStatus: FnWatcherStatus = {
+  active: false,
+  reason: process.platform === 'darwin' ? 'initializing' : 'not_applicable'
+};
 let shortcutsPaused = false;
 let isQuitting = false;
 let activeProfileId = 'default';
 let currentWorkspaceRoot = path.join(os.homedir(), 'Documents', 'Nome');
 let currentPttLabel = process.platform === 'win32' ? 'Ctrl+Win' : 'Fn';
+let currentHandsFreeLabel = process.platform === 'win32' ? 'Ctrl+Win+Space' : 'Fn+Space';
 let currentAccelerator = process.platform === 'darwin' ? 'CommandOrControl+Shift+Space' : 'Control+Alt+Space';
 
 function getConfigPath(): string {
@@ -125,6 +149,308 @@ function toElectronAccelerator(rawShortcut: string): string {
   return normalized.includes('+') ? normalized : defaultAccel;
 }
 
+function isMainWindowFocused(): boolean {
+  return Boolean(mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && mainWindow.isFocused());
+}
+
+function isFnShortcutConfigured(): boolean {
+  return /\bfn\b/i.test(currentPttLabel) || /\bfn\b/i.test(currentHandsFreeLabel);
+}
+
+function setFnWatcherStatus(active: boolean, reason: string): void {
+  fnWatcherStatus = { active, reason };
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('nome:fn-watcher-status', fnWatcherStatus);
+  }
+}
+
+function stopFnKeyWatcher(reason = 'stopped'): void {
+  const proc = fnWatcherProc;
+  fnWatcherProc = null;
+  if (proc && !proc.killed) {
+    try {
+      proc.kill('SIGTERM');
+    } catch {
+      // Ignore already exited child process
+    }
+  }
+  if (process.platform === 'darwin') {
+    setFnWatcherStatus(false, reason);
+  }
+}
+
+function startFnKeyWatcher(): void {
+  if (process.platform !== 'darwin') {
+    setFnWatcherStatus(false, 'not_applicable');
+    return;
+  }
+  if (process.env.NOME_SMOKE_HEADLESS === '1') {
+    setFnWatcherStatus(false, 'headless_smoke');
+    return;
+  }
+  if (shortcutsPaused) {
+    stopFnKeyWatcher('paused');
+    return;
+  }
+  if (fnWatcherProc && !fnWatcherProc.killed && fnWatcherProc.exitCode === null) {
+    return;
+  }
+
+  const helperPath = resolveMacHelperPath();
+  if (!fs.existsSync(helperPath)) {
+    setFnWatcherStatus(false, 'helper_missing');
+    return;
+  }
+
+  let proc: ChildProcess;
+  try {
+    proc = spawn(helperPath, ['watch-fn'], {
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+  } catch {
+    setFnWatcherStatus(false, 'spawn_error');
+    return;
+  }
+
+  fnWatcherProc = proc;
+  let lineBuffer = '';
+
+  proc.stdout?.on('data', (chunk: Buffer) => {
+    lineBuffer += chunk.toString('utf8');
+    let newlineIdx = lineBuffer.indexOf('\n');
+    while (newlineIdx !== -1) {
+      const line = lineBuffer.slice(0, newlineIdx).trim();
+      lineBuffer = lineBuffer.slice(newlineIdx + 1);
+      if (line) {
+        try {
+          const msg = JSON.parse(line) as { event?: string; ok?: boolean; reason?: string };
+          if (msg.event === 'watcher_status') {
+            setFnWatcherStatus(
+              Boolean(msg.ok),
+              String(msg.reason ?? (msg.ok ? 'cgevent_tap_active' : 'permission_required'))
+            );
+          } else if (
+            msg.event === 'fn_hold_start' ||
+            msg.event === 'fn_hold_end' ||
+            msg.event === 'handsfree_toggle' ||
+            msg.event === 'handsfree_lock' ||
+            msg.event === 'fn_tap' ||
+            msg.event === 'escape'
+          ) {
+            if (!shortcutsPaused && (msg.event === 'escape' || isFnShortcutConfigured())) {
+              if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send('nome:global-dictate-trigger', {
+                  trigger: msg.event,
+                  external: !isMainWindowFocused()
+                });
+              }
+            }
+          }
+        } catch {
+          // Ignore malformed stdout line
+        }
+      }
+      newlineIdx = lineBuffer.indexOf('\n');
+    }
+  });
+
+  proc.on('exit', () => {
+    if (fnWatcherProc === proc) {
+      fnWatcherProc = null;
+      if (!isQuitting && !shortcutsPaused && fnWatcherStatus.active) {
+        setFnWatcherStatus(false, 'exited');
+      }
+    }
+  });
+
+  proc.on('error', () => {
+    if (fnWatcherProc === proc) {
+      fnWatcherProc = null;
+      setFnWatcherStatus(false, 'spawn_error');
+    }
+  });
+}
+
+const FLOATING_HUD_HTML = `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    width: 100%; height: 100%; background: transparent; overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Plus Jakarta Sans", "Segoe UI", sans-serif;
+    display: flex; align-items: center; justify-content: center;
+    -webkit-user-select: none; user-select: none;
+  }
+  #pill {
+    display: inline-flex; align-items: center; gap: 10px;
+    background: #161615; color: #FFFFFF;
+    border: 1.5px solid #000000; border-radius: 999px;
+    padding: 10px 18px;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.28);
+    font-size: 13px; font-weight: 700; letter-spacing: -0.01em;
+    max-width: 420px;
+  }
+  #dot {
+    width: 10px; height: 10px; border-radius: 999px; flex-shrink: 0;
+    background: #FF5347;
+  }
+  #dot.pulse { animation: sonar 1.5s cubic-bezier(0.22,1,0.36,1) infinite; }
+  #bars { display: none; align-items: center; gap: 3px; height: 16px; }
+  #bars.show { display: inline-flex; }
+  .bar { width: 3px; height: 6px; border-radius: 99px; background: #FF5347; transition: height 90ms ease-out; }
+  #msg { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px; }
+  #timer { display: none; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; color: #D9D9D9; }
+  #timer.show { display: inline; }
+  @keyframes sonar {
+    0% { box-shadow: 0 0 0 0 rgba(255,83,71,0.65); }
+    70% { box-shadow: 0 0 0 8px rgba(255,83,71,0); }
+    100% { box-shadow: 0 0 0 0 rgba(255,83,71,0); }
+  }
+</style>
+</head>
+<body>
+  <div id="pill">
+    <span id="dot"></span>
+    <div id="bars">
+      <span class="bar"></span><span class="bar"></span><span class="bar"></span><span class="bar"></span><span class="bar"></span>
+    </div>
+    <span id="msg">Listening...</span>
+    <span id="timer">00:00</span>
+  </div>
+  <script>
+    window.__updateNomeHud = function(p) {
+      var pill = document.getElementById('pill');
+      var dot = document.getElementById('dot');
+      var bars = document.getElementById('bars');
+      var msg = document.getElementById('msg');
+      var timer = document.getElementById('timer');
+      var listening = p.state === 'Listening' || p.state === 'NearCap';
+      var inserted = p.state === 'Inserted';
+      var processing = p.state === 'Processing';
+      var blocked = p.state === 'Blocked' || p.state === 'OfflineOrError';
+      pill.style.background = inserted ? '#1B7A42' : blocked ? '#991B1B' : '#161615';
+      pill.style.borderColor = inserted ? '#14532D' : blocked ? '#7F1D1D' : '#000000';
+      dot.style.background = inserted ? '#FFFFFF' : processing ? '#FBBF24' : blocked ? '#FCA5A5' : '#FF5347';
+      dot.className = listening ? 'pulse' : '';
+      bars.className = listening ? 'show' : '';
+      if (listening) {
+        var weights = [0.55, 0.9, 1.0, 0.85, 0.6];
+        var rms = typeof p.rmsLevel === 'number' ? p.rmsLevel : 0.35;
+        var els = bars.children;
+        for (var i = 0; i < els.length; i++) {
+          var h = Math.max(4, Math.min(16, Math.round(4 + rms * 14 * weights[i])));
+          els[i].style.height = h + 'px';
+        }
+      }
+      msg.textContent = p.message || 'Listening...';
+      if (listening) {
+        var sec = Math.max(0, Math.floor(p.elapsedSec || 0));
+        var mm = String(Math.floor(sec / 60)).padStart(2, '0');
+        var ss = String(sec % 60).padStart(2, '0');
+        timer.textContent = mm + ':' + ss;
+        timer.className = 'show';
+      } else {
+        timer.className = '';
+      }
+    };
+  </script>
+</body>
+</html>`;
+
+function ensureFloatingHudWindow(): BrowserWindow | null {
+  if (process.env.NOME_SMOKE_HEADLESS === '1') return null;
+  if (hudWindow && !hudWindow.isDestroyed()) return hudWindow;
+
+  hudWindowReady = false;
+  hudWindow = new BrowserWindow({
+    width: 440,
+    height: 76,
+    frame: false,
+    transparent: true,
+    resizable: false,
+    movable: false,
+    minimizable: false,
+    maximizable: false,
+    fullscreenable: false,
+    focusable: false,
+    skipTaskbar: true,
+    hasShadow: false,
+    alwaysOnTop: true,
+    show: false,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true
+    }
+  });
+
+  hudWindow.setAlwaysOnTop(true, 'floating');
+  if (process.platform === 'darwin') {
+    hudWindow.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  }
+  hudWindow.setIgnoreMouseEvents(true);
+
+  hudWindow.webContents.once('did-finish-load', () => {
+    hudWindowReady = true;
+    if (pendingHudPayload) {
+      const next = pendingHudPayload;
+      pendingHudPayload = null;
+      updateFloatingHudWindow(next);
+    }
+  });
+
+  hudWindow.on('closed', () => {
+    hudWindow = null;
+    hudWindowReady = false;
+  });
+
+  void hudWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(FLOATING_HUD_HTML)}`);
+  return hudWindow;
+}
+
+function positionFloatingHudWindow(win: BrowserWindow): void {
+  try {
+    const cursor = screen.getCursorScreenPoint();
+    const display = screen.getDisplayNearestPoint(cursor);
+    const { x, y, width, height } = display.workArea;
+    const [winW] = win.getSize();
+    win.setPosition(Math.round(x + (width - winW) / 2), Math.round(y + height - 96), false);
+  } catch {
+    // Non-fatal if screen bounds unavailable
+  }
+}
+
+function updateFloatingHudWindow(payload: FloatingHudPayload): void {
+  if (process.env.NOME_SMOKE_HEADLESS === '1') return;
+
+  const shouldShowSystemHud = payload.state !== 'Ready' && (payload.external || !isMainWindowFocused());
+  if (!shouldShowSystemHud) {
+    pendingHudPayload = null;
+    if (hudWindow && !hudWindow.isDestroyed() && hudWindow.isVisible()) {
+      hudWindow.hide();
+    }
+    return;
+  }
+
+  const win = ensureFloatingHudWindow();
+  if (!win || win.isDestroyed()) return;
+  if (!hudWindowReady) {
+    pendingHudPayload = payload;
+    return;
+  }
+
+  positionFloatingHudWindow(win);
+  const serialized = JSON.stringify(payload);
+  void win.webContents.executeJavaScript(`window.__updateNomeHud && window.__updateNomeHud(${serialized});`).catch(() => {
+    // Ignore transient reload error
+  });
+  if (!win.isVisible()) {
+    win.showInactive();
+  }
+}
+
 function registerGlobalShortcuts(): string {
   globalShortcut.unregisterAll();
   if (shortcutsPaused) return '';
@@ -132,7 +458,10 @@ function registerGlobalShortcuts(): string {
   const targetAccel = currentAccelerator || fallbackAccel;
   try {
     const ok = globalShortcut.register(targetAccel, () => {
-      mainWindow?.webContents.send('nome:global-dictate-trigger', { trigger: 'hotkey' });
+      mainWindow?.webContents.send('nome:global-dictate-trigger', {
+        trigger: 'hotkey',
+        external: !isMainWindowFocused()
+      });
     });
     if (ok) return targetAccel;
   } catch {
@@ -141,7 +470,10 @@ function registerGlobalShortcuts(): string {
   if (targetAccel !== fallbackAccel) {
     try {
       const ok = globalShortcut.register(fallbackAccel, () => {
-        mainWindow?.webContents.send('nome:global-dictate-trigger', { trigger: 'hotkey' });
+        mainWindow?.webContents.send('nome:global-dictate-trigger', {
+          trigger: 'hotkey',
+          external: !isMainWindowFocused()
+        });
       });
       if (ok) return fallbackAccel;
     } catch {
@@ -164,7 +496,7 @@ function updateTrayMenu(): void {
       label: `Start Dictation (${pttLabel})`,
       click: () => {
         showMainWindow();
-        mainWindow?.webContents.send('nome:global-dictate-trigger', { trigger: 'tray' });
+        mainWindow?.webContents.send('nome:global-dictate-trigger', { trigger: 'tray', external: false });
       }
     },
     {
@@ -172,6 +504,11 @@ function updateTrayMenu(): void {
       click: () => {
         shortcutsPaused = !shortcutsPaused;
         registerGlobalShortcuts();
+        if (shortcutsPaused) {
+          stopFnKeyWatcher('paused');
+        } else {
+          startFnKeyWatcher();
+        }
         updateTrayMenu();
         mainWindow?.webContents.send('nome:shortcuts-paused', shortcutsPaused);
       }
@@ -353,6 +690,7 @@ app.whenReady().then(async () => {
   const initialStg = gateway?.service.getSettings();
   if (initialStg) {
     currentPttLabel = initialStg.pushToTalkShortcut;
+    currentHandsFreeLabel = initialStg.handsFreeShortcut;
     currentAccelerator = toElectronAccelerator(currentPttLabel);
   }
 
@@ -361,6 +699,9 @@ app.whenReady().then(async () => {
   tray.on('click', () => showMainWindow());
   updateTrayMenu();
   registerGlobalShortcuts();
+  startFnKeyWatcher();
+
+  const waitMs = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
   ipcMain.handle('nome:gateway-info', () => ({
     url: gateway?.url ?? '',
@@ -373,6 +714,48 @@ app.whenReady().then(async () => {
   }));
 
   ipcMain.handle('nome:permissions', () => getLivePermissions(nativeBridge));
+
+  ipcMain.handle('nome:fn-watcher-status', async () => {
+    if (process.platform === 'darwin' && !shortcutsPaused && !fnWatcherProc && process.env.NOME_SMOKE_HEADLESS !== '1') {
+      startFnKeyWatcher();
+      await waitMs(180);
+    }
+    return fnWatcherStatus;
+  });
+
+  ipcMain.handle('nome:request-fn-access', async () => {
+    if (process.platform === 'darwin') {
+      const helperPath = resolveMacHelperPath();
+      if (fs.existsSync(helperPath)) {
+        await new Promise<void>((resolve) => {
+          execFile(helperPath, ['request-input-monitoring'], { timeout: 4000 }, () => resolve());
+        });
+      }
+      if (!systemPreferences.isTrustedAccessibilityClient(false)) {
+        systemPreferences.isTrustedAccessibilityClient(true);
+      }
+      stopFnKeyWatcher('restarting');
+      startFnKeyWatcher();
+      await waitMs(220);
+      if (!fnWatcherStatus.active) {
+        await shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent');
+      }
+    }
+    return {
+      status: fnWatcherStatus,
+      permissions: await getLivePermissions(nativeBridge)
+    };
+  });
+
+  ipcMain.handle('nome:update-floating-hud', (_e, payload: FloatingHudPayload) => {
+    updateFloatingHudWindow(payload);
+    return { ok: true };
+  });
+
+  ipcMain.handle('nome:reveal-window', () => {
+    showMainWindow();
+    return { ok: true };
+  });
 
   ipcMain.handle('nome:request-permission', async (_e, pane: 'microphone' | 'accessibility') => {
     if (process.platform === 'darwin') {
@@ -392,6 +775,9 @@ app.whenReady().then(async () => {
         if (!trusted) {
           const link = getOsSettingsDeepLink(process.platform, 'accessibility');
           if (link) await shell.openExternal(link);
+        } else if (!fnWatcherStatus.active && !shortcutsPaused) {
+          startFnKeyWatcher();
+          await waitMs(180);
         }
       }
     } else {
@@ -463,14 +849,23 @@ app.whenReady().then(async () => {
   ipcMain.handle('nome:toggle-shortcuts-paused', () => {
     shortcutsPaused = !shortcutsPaused;
     registerGlobalShortcuts();
+    if (shortcutsPaused) {
+      stopFnKeyWatcher('paused');
+    } else {
+      startFnKeyWatcher();
+    }
     updateTrayMenu();
     return { shortcutsPaused };
   });
 
-  ipcMain.handle('nome:sync-shortcuts', (_e, ptt: string, _handsFree: string) => {
+  ipcMain.handle('nome:sync-shortcuts', (_e, ptt: string, handsFree: string) => {
     currentPttLabel = ptt?.trim() || currentPttLabel;
+    currentHandsFreeLabel = handsFree?.trim() || currentHandsFreeLabel;
     currentAccelerator = toElectronAccelerator(currentPttLabel);
     const registeredAccelerator = registerGlobalShortcuts();
+    if (!shortcutsPaused && process.platform === 'darwin' && !fnWatcherProc) {
+      startFnKeyWatcher();
+    }
     updateTrayMenu();
     return { ok: Boolean(registeredAccelerator) || shortcutsPaused, registeredAccelerator };
   });
@@ -484,6 +879,7 @@ app.whenReady().then(async () => {
     currentWorkspaceRoot = switched.workspaceRoot;
     const stg = gateway.service.getSettings();
     currentPttLabel = stg.pushToTalkShortcut;
+    currentHandsFreeLabel = stg.handsFreeShortcut;
     currentAccelerator = toElectronAccelerator(currentPttLabel);
     registerGlobalShortcuts();
     updateTrayMenu();
@@ -513,6 +909,11 @@ app.whenReady().then(async () => {
 app.on('before-quit', async () => {
   isQuitting = true;
   globalShortcut.unregisterAll();
+  stopFnKeyWatcher('quitting');
+  if (hudWindow && !hudWindow.isDestroyed()) {
+    hudWindow.destroy();
+    hudWindow = null;
+  }
   if (gateway) {
     await gateway.close();
     gateway = null;

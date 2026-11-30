@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -117,5 +118,56 @@ describe('Unit 5: Native macOS Swift Helper and Windows UIPI Bridge', () => {
     expect(mainTs).toContain("systemPreferences.getMediaAccessStatus('microphone')");
     expect(mainTs).toContain('systemPreferences.isTrustedAccessibilityClient(true)');
     expect(mainTs).toContain('setPermissionRequestHandler');
+  });
+
+  it('spawns the native macOS Fn watcher cleanly and wires push-to-talk + floating HUD across Electron and React', async () => {
+    const mainTs = fs.readFileSync(path.resolve(__dirname, '../../app/electron/main.ts'), 'utf8');
+    expect(mainTs).toContain("spawn(helperPath, ['watch-fn']");
+    expect(mainTs).toContain("msg.event === 'fn_hold_start'");
+    expect(mainTs).toContain("msg.event === 'fn_hold_end'");
+    expect(mainTs).toContain("msg.event === 'handsfree_toggle'");
+    expect(mainTs).toContain("msg.event === 'handsfree_lock'");
+    expect(mainTs).toContain('nome:fn-watcher-status');
+    expect(mainTs).toContain('nome:request-fn-access');
+    expect(mainTs).toContain('nome:update-floating-hud');
+    expect(mainTs).toContain('win.showInactive()');
+
+    const appTsx = fs.readFileSync(path.resolve(__dirname, '../../app/src/App.tsx'), 'utf8');
+    expect(appTsx).toContain("case 'fn_hold_start':");
+    expect(appTsx).toContain("case 'fn_hold_end':");
+    expect(appTsx).toContain("case 'handsfree_lock':");
+    expect(appTsx).toContain("case 'handsfree_toggle':");
+    expect(appTsx).toContain("case 'fn_tap':");
+    expect(appTsx).toContain('updateFloatingHud');
+
+    if (process.platform !== 'darwin') return;
+    const helperPath = path.resolve(__dirname, '../../native/macos-helper/bin/nome-macos-helper');
+    const firstLine = await new Promise<string>((resolve, reject) => {
+      const child = spawn(helperPath, ['watch-fn'], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let buf = '';
+      const timer = setTimeout(() => {
+        child.kill('SIGTERM');
+        reject(new Error('watch-fn did not emit watcher_status in time'));
+      }, 3000);
+      child.stdout.on('data', (chunk: Buffer) => {
+        buf += chunk.toString('utf8');
+        const nl = buf.indexOf('\n');
+        if (nl !== -1) {
+          clearTimeout(timer);
+          const line = buf.slice(0, nl).trim();
+          child.kill('SIGTERM');
+          resolve(line);
+        }
+      });
+      child.on('error', (err) => {
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+
+    const parsed = JSON.parse(firstLine) as { event?: string; ok?: boolean; reason?: string };
+    expect(parsed.event).toBe('watcher_status');
+    expect(typeof parsed.ok).toBe('boolean');
+    expect(['cgevent_tap_active', 'permission_required']).toContain(parsed.reason);
   });
 });
