@@ -37,6 +37,10 @@ describe('Unit 9: Open-Source Packaging, Brand Positioning, and Formatting Gates
 
     expect(fs.existsSync(path.join(repoRoot, 'assets/brand/app-icon.png'))).toBe(true);
     expect(fs.existsSync(path.join(repoRoot, 'app/public/brand/app-icon.png'))).toBe(true);
+    for (const img of ['hero-desk-bw.jpg', 'note-cover-paper-bw.jpg', 'voice-acoustics-bw.jpg']) {
+      expect(fs.existsSync(path.join(repoRoot, 'assets/brand/media', img))).toBe(true);
+      expect(fs.existsSync(path.join(repoRoot, 'app/public/brand/media', img))).toBe(true);
+    }
     const electronMain = fs.readFileSync(path.join(repoRoot, 'app/electron/main.ts'), 'utf8');
     expect(electronMain).toContain('app.dock.setIcon');
   });

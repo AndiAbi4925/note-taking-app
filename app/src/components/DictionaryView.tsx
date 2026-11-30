@@ -152,7 +152,7 @@ export const DictionaryView: React.FC<DictionaryViewProps> = ({
 
       <div className="nome-card p-5 space-y-3">
         <div className="text-sm font-bold text-black">
-          Saved Terms ({entries.length} Active &bull; Sent Only to Active Session)
+          Saved Terms ({entries.length})
         </div>
         {entries.length === 0 ? (
           <p className="text-sm text-[#666666] py-4">

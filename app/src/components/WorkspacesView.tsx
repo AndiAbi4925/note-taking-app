@@ -96,7 +96,7 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
       )}
 
       {/* 4 Pastel Nome. Workspace Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 nome-stagger">
         {workspaces.map((ws) => {
           const active = selectedWorkspace === ws.slug;
           return (
@@ -105,19 +105,19 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
               type="button"
               onClick={() => onSelectWorkspace(active ? null : ws.slug)}
               style={{ backgroundColor: ws.bgHex }}
-              className={`text-left rounded-3xl p-5 transition-all cursor-pointer border ${
+              className={`group nome-card-interactive text-left rounded-3xl p-5 cursor-pointer border ${
                 active ? 'border-black ring-1 ring-black' : 'border-[#D9D9D9] hover:border-[#8A8A87]'
               }`}
             >
               <img
                 src={ws.mascotFile}
                 alt={`${ws.name} mascot`}
-                className="h-12 w-auto mb-3 object-contain"
+                className="h-12 w-auto mb-3 object-contain transition-transform duration-300 group-hover:-translate-y-1 group-hover:-rotate-2"
               />
               <div className="text-base font-extrabold text-black">{ws.name}</div>
               <div className="text-xs text-[#666666] mt-0.5 line-clamp-1">{ws.description || ws.slug}</div>
               <div className="mt-3 font-mono text-xs text-[#666666]">
-                {ws.memoCount} {ws.memoCount === 1 ? 'Memo' : 'Memos'} &bull; local .md
+                {ws.memoCount} {ws.memoCount === 1 ? 'Memo' : 'Memos'}
               </div>
             </button>
           );
@@ -155,23 +155,32 @@ export const WorkspacesView: React.FC<WorkspacesViewProps> = ({
 
       {/* Memo Metadata Cards List */}
       {memos.length === 0 ? (
-        <div className="nome-card p-10 text-center space-y-3">
-          <img
-            src="brand/mascots/note_bot.svg"
-            alt="Empty workspace mascot"
-            className="h-14 w-auto mx-auto opacity-80"
-          />
-          <div className="text-base font-extrabold text-black">No Memos Match Your Filter</div>
-          <p className="text-sm text-[#666666]">
-            Create a new Memo or save any dictation straight into this Workspace folder.
-          </p>
+        <div className="nome-card overflow-hidden text-center nome-scale-enter">
+          <div className="h-32 w-full overflow-hidden border-b border-[#E5E4DF]">
+            <img
+              src="brand/media/note-cover-paper-bw.jpg"
+              alt="Minimalist monochrome paper workspace"
+              className="h-full w-full object-cover nome-bw-photo"
+            />
+          </div>
+          <div className="p-8 space-y-2.5">
+            <img
+              src="brand/mascots/note_bot.svg"
+              alt="Empty workspace mascot"
+              className="h-12 w-auto mx-auto opacity-85 nome-float-slow"
+            />
+            <div className="text-base font-extrabold text-black">No Memos Match Your Filter</div>
+            <p className="text-sm text-[#666666]">
+              Create a new Memo or save any dictation straight into this Workspace folder.
+            </p>
+          </div>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-3 nome-stagger">
           {memos.map((memo) => (
             <article
               key={memo.id}
-              className="nome-card px-5 py-4 flex flex-wrap items-center justify-between gap-4 hover:border-black transition-colors"
+              className="nome-card nome-card-interactive px-5 py-4 flex flex-wrap items-center justify-between gap-4 hover:border-black"
             >
               <div className="space-y-1 min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">

@@ -60,7 +60,7 @@ export const ResultRecoveryCard: React.FC<ResultRecoveryCardProps> = ({
     <section
       role="region"
       aria-label="Private Dictation Result and Recovery Card"
-      className="nome-card-active p-5 space-y-4"
+      className="nome-card-active nome-scale-enter p-5 space-y-4"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span

@@ -1,5 +1,19 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, CheckSquare, Download, FileCode2, Mic, Plus, Square, Trash2 } from 'lucide-react';
+import {
+  ArrowLeft,
+  Calendar,
+  CheckSquare,
+  Download,
+  FileCode2,
+  FileText,
+  Image as ImageIcon,
+  ListTodo,
+  Mic,
+  Plus,
+  SlidersHorizontal,
+  Square,
+  Trash2
+} from 'lucide-react';
 import type { ActionItem, LetterheadFields, MemoDocument, WorkspaceSummary } from '../../../shared/types';
 import { LiveMicRecorder } from '../lib/audioCapture';
 
@@ -28,6 +42,12 @@ const EMPTY_LETTER: LetterheadFields = {
   signatoryRank: ''
 };
 
+const BW_COVERS = [
+  { id: 'paper', label: 'Paper & Light', src: 'brand/media/note-cover-paper-bw.jpg' },
+  { id: 'desk', label: 'Studio Desk', src: 'brand/media/hero-desk-bw.jpg' },
+  { id: 'acoustics', label: 'Acoustic Studio', src: 'brand/media/voice-acoustics-bw.jpg' }
+];
+
 export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
   memo,
   workspaces,
@@ -50,6 +70,16 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
   const [newDue, setNewDue] = useState('');
   const [dictating, setDictating] = useState(false);
   const [recordingLive, setRecordingLive] = useState(false);
+
+  // Minimalist Notion + original Nome web progressive disclosure toggles
+  const [showCover, setShowCover] = useState(true);
+  const [coverIndex, setCoverIndex] = useState(0);
+  const [showProperties, setShowProperties] = useState(
+    Boolean(memo.id && (memo.location || memo.leaderName || memo.meetingTime))
+  );
+  const [showActionItems, setShowActionItems] = useState(Boolean(memo.actionItems.length > 0));
+
+  const titleRef = useRef<HTMLTextAreaElement | null>(null);
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
   const recorderRef = useRef<LiveMicRecorder | null>(null);
   const saveQueueRef = useRef<Promise<MemoDocument | null>>(Promise.resolve(null));
@@ -60,7 +90,19 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
     latestSavedIdRef.current = memo.id;
     setErrorMsg(null);
     setSaveState('saved');
+    setShowProperties(Boolean(memo.id && (memo.location || memo.leaderName || memo.meetingTime)));
+    setShowActionItems(Boolean(memo.actionItems.length > 0));
+    if (!memo.id) {
+      window.setTimeout(() => titleRef.current?.focus(), 60);
+    }
   }, [memo.id]);
+
+  useEffect(() => {
+    const el = titleRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [draft.title, memo.id]);
 
   useEffect(() => {
     return () => {
@@ -70,6 +112,7 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
   }, []);
 
   const wsInfo = workspaces.find((w) => w.slug === draft.workspace);
+  const activeCover = BW_COVERS[coverIndex % BW_COVERS.length];
 
   const persist = (next: MemoDocument): Promise<MemoDocument | null> => {
     const run = saveQueueRef.current.then(async () => {
@@ -121,8 +164,6 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
 
   const handleDictateClick = async () => {
     setErrorMsg(null);
-
-    // When using live ASR providers (Local Whisper HTTP or BYO cloud keys), record real microphone audio
     if (speechProvider !== 'local') {
       if (recordingLive && recorderRef.current) {
         const clip = recorderRef.current.stop();
@@ -169,7 +210,6 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
       return;
     }
 
-    // Local keyless engine: run clean dictation immediately
     setDictating(true);
     try {
       const dictated = await onDictateIntoMemo();
@@ -247,32 +287,49 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
     }));
   };
 
+  const hasContent = Boolean(draft.id || draft.title.trim() || draft.bodyMarkdown.trim());
+
   return (
-    <div className="space-y-5">
-      {/* Top Toolbar */}
-      <div className="nome-card px-5 py-3.5 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3 min-w-0">
+    <div className="nome-view-enter pb-16">
+      {/* Quiet Minimalist Top Breadcrumb & Action Strip */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-[#E5E4DF]">
+        <div className="flex flex-wrap items-center gap-2.5 min-w-0">
           <button
             type="button"
             onClick={() => void handleBack()}
-            className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#666666] hover:text-black cursor-pointer"
+            className="inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-[#666666] hover:bg-white hover:text-black transition-colors cursor-pointer"
           >
-            <ArrowLeft size={16} /> Back
+            <ArrowLeft size={15} /> Back
           </button>
-          <span
+
+          <span className="text-[#D9D9D9]">/</span>
+
+          <select
+            aria-label="Workspace Folder"
+            value={draft.workspace}
+            onChange={(e) => {
+              const next = { ...draft, workspace: e.target.value };
+              setDraft(next);
+              void persist(next);
+            }}
             style={{ backgroundColor: wsInfo?.bgHex ?? '#F0EEFF' }}
-            className="rounded-full px-3 py-1 font-mono text-xs font-semibold text-black"
+            className="rounded-full px-3 py-1 text-xs font-semibold text-black border border-transparent hover:border-black/20 outline-none cursor-pointer"
           >
-            {wsInfo?.name ?? draft.workspace}
-          </span>
-          <span className="truncate font-mono text-xs text-[#1B7A42]">
+            {workspaces.map((ws) => (
+              <option key={ws.slug} value={ws.slug}>
+                {ws.name}
+              </option>
+            ))}
+          </select>
+
+          <span className="font-mono text-[11px] text-[#737373] truncate">
             {saveState === 'saving'
-              ? 'Saving local .md...'
+              ? 'Saving...'
               : saveState === 'error'
-                ? 'Save needs attention'
+                ? 'Save failed'
                 : draft.id
-                  ? `Saved locally: ${draft.filePath ?? `${draft.workspace}/${draft.id}.md`}`
-                  : 'Unsaved blank draft (writes .md once you type or save)'}
+                  ? `Saved • ${draft.id}`
+                  : 'Unsaved blank draft'}
           </span>
         </div>
 
@@ -281,232 +338,131 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
             type="button"
             onClick={() => void handleDictateClick()}
             disabled={dictating}
-            className="nome-btn-primary inline-flex items-center gap-2 text-xs cursor-pointer"
+            className="nome-btn-primary inline-flex items-center gap-1.5 text-xs min-h-[36px] px-4 cursor-pointer"
           >
-            <Mic size={14} />
+            <Mic size={13} className={recordingLive ? 'animate-pulse' : ''} />
             {recordingLive ? 'Stop & Insert Speech' : dictating ? 'Transcribing...' : 'Dictate into Memo'}
           </button>
           <button
             type="button"
-            onClick={() => persist(draft)}
-            className="nome-btn-dark text-xs cursor-pointer"
+            onClick={() => void persist(draft)}
+            className="nome-btn-dark text-xs min-h-[36px] px-4 cursor-pointer"
           >
             Save Now
           </button>
           <button
             type="button"
-            onClick={() => handleExport('md')}
-            className="nome-btn-secondary inline-flex items-center gap-1.5 text-xs cursor-pointer"
+            onClick={() => void handleExport('md')}
+            className="nome-btn-secondary inline-flex items-center gap-1.5 text-xs min-h-[36px] px-3.5 cursor-pointer"
           >
-            <Download size={14} /> Export .md
+            <Download size={13} /> Export .md
           </button>
+          <button
+            type="button"
+            onClick={() => void handleExport('html')}
+            disabled={!hasContent}
+            title="Export Printable HTML / Letterhead"
+            className="nome-btn-secondary inline-flex items-center gap-1.5 text-xs min-h-[36px] px-3.5 cursor-pointer disabled:opacity-45"
+          >
+            <FileCode2 size={13} /> Export HTML
+          </button>
+          {draft.id && (
+            <button
+              type="button"
+              onClick={() => onRequestDelete(draft)}
+              aria-label="Delete Local Memo (.md)"
+              title="Delete Local Memo (.md)"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#D9D9D9] bg-white text-[#C93227] hover:bg-[#FEE2E2] hover:border-[#C93227] transition-colors cursor-pointer"
+            >
+              <Trash2 size={14} />
+            </button>
+          )}
         </div>
       </div>
 
-      {errorMsg && (
-        <div role="alert" className="rounded-xl border border-[#C93227] bg-[#FEE2E2] px-4 py-3 text-sm text-[#991B1B] font-medium">
-          {errorMsg}
-        </div>
-      )}
-
-      {exportNotice && (
-        <div role="status" className="rounded-xl border border-[#1B7A42] bg-[#E8F8EE] px-4 py-3 text-xs font-mono text-[#1B7A42]">
-          {exportNotice}
-        </div>
-      )}
-
-      {/* Main 2-Column Memo Editor */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
-        {/* Left 2 cols: Document Body + Action Items */}
-        <div className="lg:col-span-2 nome-card p-6 space-y-5">
-          <div className="flex items-center justify-between gap-3">
-            <span className="font-mono text-xs font-bold tracking-wider text-[#C93227]">
-              {draft.id || 'NEW DRAFT'} &bull; {draft.workspace.toUpperCase()}
-            </span>
-            <select
-              aria-label="Memo Status"
-              value={draft.status}
-              onChange={(e) => {
-                const next: MemoDocument = {
-                  ...draft,
-                  status: e.target.value === 'completed' ? 'completed' : 'draft'
-                };
-                setDraft(next);
-                void persist(next);
-              }}
-              className="rounded-full border border-[#8A8A87] bg-white px-3 py-1 text-xs font-semibold text-black"
-            >
-              <option value="draft">Draft</option>
-              <option value="completed">Completed</option>
-            </select>
+      {/* Centered Serene Notion + Original Nome Web Document Canvas */}
+      <div className="max-w-3xl mx-auto pt-6 space-y-6">
+        {errorMsg && (
+          <div
+            role="alert"
+            className="nome-scale-enter rounded-xl border border-[#C93227] bg-[#FEE2E2] px-4 py-3 text-sm text-[#991B1B] font-medium"
+          >
+            {errorMsg}
           </div>
+        )}
 
-          <input
-            aria-label="Memo Title"
-            value={draft.title}
-            onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-            onBlur={() => void persist(draft)}
-            placeholder="Write a title or dictate directly..."
-            className="w-full text-2xl font-black tracking-tight text-black bg-transparent border-b border-transparent focus:border-[#8A8A87] pb-1 outline-none"
-          />
+        {exportNotice && (
+          <div
+            role="status"
+            className="nome-scale-enter rounded-xl border border-[#1B7A42] bg-[#E8F8EE] px-4 py-3 text-xs font-mono text-[#1B7A42]"
+          >
+            {exportNotice}
+          </div>
+        )}
 
-          <textarea
-            ref={bodyRef}
-            aria-label="Memo Markdown Body"
-            value={draft.bodyMarkdown}
-            onChange={(e) => setDraft({ ...draft, bodyMarkdown: e.target.value })}
-            onBlur={() => void persist(draft)}
-            rows={11}
-            placeholder="Type Markdown notes or click Dictate into Memo to append clean speech at your cursor..."
-            className="w-full rounded-xl border border-[#D9D9D9] bg-[#FAFAFA] p-4 text-sm leading-relaxed text-black focus:border-black outline-none resize-y"
-          />
-
-          {/* Action Items Checklist */}
-          <div className="rounded-2xl border border-[#D9D9D9] bg-[#F8F7F3] p-4 space-y-3">
-            <h3 className="text-sm font-extrabold text-black">Action Items &amp; Owners</h3>
-
-            {draft.actionItems.length === 0 ? (
-              <p className="text-xs text-[#666666]">No action items yet. Add a follow-up task below.</p>
-            ) : (
-              <ul className="space-y-2">
-                {draft.actionItems.map((item) => (
-                  <li
-                    key={item.id}
-                    className="flex items-center justify-between gap-3 rounded-xl bg-white border border-[#D9D9D9] px-3.5 py-2.5 text-sm"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => void toggleActionItem(item.id)}
-                      className="flex items-center gap-2.5 text-left flex-1 cursor-pointer"
-                    >
-                      {item.done ? (
-                        <CheckSquare size={16} className="text-[#1B7A42] shrink-0" />
-                      ) : (
-                        <Square size={16} className="text-[#8A8A87] shrink-0" />
-                      )}
-                      <span className={item.done ? 'line-through text-[#737373]' : 'text-black font-medium'}>
-                        {item.task}
-                      </span>
-                    </button>
-                    <span className="font-mono text-xs text-[#666666] shrink-0">
-                      {item.owner} {item.dueDate ? `• ${item.dueDate}` : ''}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void removeActionItem(item.id)}
-                      aria-label={`Remove task ${item.task}`}
-                      className="text-[#C93227] hover:underline text-xs font-semibold cursor-pointer"
-                    >
-                      Remove
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 pt-1">
-              <input
-                aria-label="New action item task"
-                value={newTask}
-                onChange={(e) => setNewTask(e.target.value)}
-                placeholder="New follow-up task..."
-                className="sm:col-span-6 min-h-[40px] rounded-xl border border-[#8A8A87] bg-white px-3 text-xs text-black"
-              />
-              <input
-                aria-label="Action item owner"
-                value={newOwner}
-                onChange={(e) => setNewOwner(e.target.value)}
-                placeholder="Owner"
-                className="sm:col-span-2 min-h-[40px] rounded-xl border border-[#8A8A87] bg-white px-2.5 text-xs text-black"
-              />
-              <input
-                aria-label="Action item due date"
-                value={newDue}
-                onChange={(e) => setNewDue(e.target.value)}
-                placeholder="YYYY-MM-DD"
-                className="sm:col-span-2 min-h-[40px] rounded-xl border border-[#8A8A87] bg-white px-2.5 text-xs font-mono text-black"
-              />
+        {/* Notion-style Monochrome 0%-Saturation Brand Cover Strip */}
+        {showCover && (
+          <div className="group relative h-40 sm:h-44 w-full overflow-hidden rounded-2xl border border-[#E5E4DF] bg-[#EAE9E4] nome-scale-enter">
+            <img
+              src={activeCover.src}
+              alt={`${activeCover.label} monochrome cover`}
+              className="h-full w-full object-cover nome-bw-photo nome-bw-photo-zoom"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/25 via-transparent to-transparent opacity-60 pointer-events-none" />
+            <div className="absolute right-3 bottom-3 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-200">
               <button
                 type="button"
-                onClick={() => void addActionItem()}
-                className="sm:col-span-2 inline-flex items-center justify-center gap-1 rounded-full bg-black text-white text-xs font-bold min-h-[40px] cursor-pointer"
+                onClick={() => setCoverIndex((i) => (i + 1) % BW_COVERS.length)}
+                className="rounded-full bg-white/90 backdrop-blur px-3 py-1 text-[11px] font-semibold text-black hover:bg-white cursor-pointer"
               >
-                <Plus size={14} /> Add
+                Change cover
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowCover(false)}
+                className="rounded-full bg-black/75 backdrop-blur px-3 py-1 text-[11px] font-semibold text-white hover:bg-black cursor-pointer"
+              >
+                Hide
               </button>
             </div>
           </div>
-        </div>
+        )}
 
-        {/* Right Col: Meeting Metadata + Official Letterhead */}
-        <aside className="nome-card p-5 space-y-4">
-          <h3 className="text-base font-extrabold text-black">Meeting Metadata &amp; Official Letterhead</h3>
-
-          <div className="grid grid-cols-2 gap-2.5 text-xs">
-            <label className="space-y-1">
-              <span className="font-semibold text-[#666666]">Date</span>
-              <input
-                value={draft.meetingDate}
-                onChange={(e) => setDraft({ ...draft, meetingDate: e.target.value })}
-                onBlur={() => void persist(draft)}
-                placeholder="YYYY-MM-DD"
-                className="w-full min-h-[38px] rounded-lg border border-[#8A8A87] px-2.5 font-mono text-black"
-              />
-            </label>
-            <label className="space-y-1">
-              <span className="font-semibold text-[#666666]">Start Time</span>
-              <input
-                value={draft.meetingTime}
-                onChange={(e) => setDraft({ ...draft, meetingTime: e.target.value })}
-                onBlur={() => void persist(draft)}
-                placeholder="09:00"
-                className="w-full min-h-[38px] rounded-lg border border-[#8A8A87] px-2.5 font-mono text-black"
-              />
-            </label>
-            <label className="col-span-2 space-y-1">
-              <span className="font-semibold text-[#666666]">Location</span>
-              <input
-                value={draft.location}
-                onChange={(e) => setDraft({ ...draft, location: e.target.value })}
-                onBlur={() => void persist(draft)}
-                placeholder="Boardroom / Hybrid"
-                className="w-full min-h-[38px] rounded-lg border border-[#8A8A87] px-2.5 text-black"
-              />
-            </label>
-            <label className="col-span-2 space-y-1">
-              <span className="font-semibold text-[#666666]">Host / Chair</span>
-              <input
-                value={draft.leaderName}
-                onChange={(e) => setDraft({ ...draft, leaderName: e.target.value })}
-                onBlur={() => void persist(draft)}
-                placeholder="Dr. Ratna Wijaya"
-                className="w-full min-h-[38px] rounded-lg border border-[#8A8A87] px-2.5 text-black"
-              />
-            </label>
-            <label className="col-span-2 space-y-1">
-              <span className="font-semibold text-[#666666]">Workspace Folder</span>
-              <select
-                value={draft.workspace}
-                onChange={(e) => {
-                  const next = { ...draft, workspace: e.target.value };
-                  setDraft(next);
-                  void persist(next);
-                }}
-                className="w-full min-h-[38px] rounded-lg border border-[#8A8A87] bg-white px-2.5 text-black"
-              >
-                {workspaces.map((ws) => (
-                  <option key={ws.slug} value={ws.slug}>
-                    {ws.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
-
-          <hr className="border-[#D9D9D9]" />
-
-          {/* Official Letterhead Toggle (N04) */}
-          <label className="flex items-center justify-between gap-3 cursor-pointer">
-            <span className="text-sm font-bold text-black">Include Official Letterhead</span>
+        {/* Notion-style Subtle Quick-Add Affordances Row */}
+        <div className="flex flex-wrap items-center gap-2 text-xs text-[#737373]">
+          {!showCover && (
+            <button
+              type="button"
+              onClick={() => setShowCover(true)}
+              className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 hover:bg-black/5 hover:text-black transition-colors cursor-pointer"
+            >
+              <ImageIcon size={13} /> Add cover
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowProperties((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors cursor-pointer ${
+              showProperties ? 'bg-black text-white font-semibold' : 'hover:bg-black/5 hover:text-black'
+            }`}
+          >
+            <SlidersHorizontal size={12} /> {showProperties ? 'Properties' : '+ Properties'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowActionItems((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors cursor-pointer ${
+              showActionItems ? 'bg-black text-white font-semibold' : 'hover:bg-black/5 hover:text-black'
+            }`}
+          >
+            <ListTodo size={13} />
+            {draft.actionItems.length > 0 ? `Action Items (${draft.actionItems.length})` : '+ Action Items'}
+          </button>
+          <label
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 transition-colors cursor-pointer ${
+              draft.includeLetter ? 'bg-[#FEF6EC] text-[#C93227] font-semibold border border-[#E6C7A8]' : 'hover:bg-black/5 hover:text-black'
+            }`}
+          >
             <input
               type="checkbox"
               checked={draft.includeLetter}
@@ -522,28 +478,122 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
                   void persist(next);
                 }
               }}
-              className="h-5 w-5 accent-[#D4382D]"
+              className="sr-only"
             />
+            <FileText size={12} />
+            <span>Include Official Letterhead</span>
           </label>
+          <div className="ml-auto flex items-center gap-2">
+            <select
+              aria-label="Memo Status"
+              value={draft.status}
+              onChange={(e) => {
+                const next: MemoDocument = {
+                  ...draft,
+                  status: e.target.value === 'completed' ? 'completed' : 'draft'
+                };
+                setDraft(next);
+                void persist(next);
+              }}
+              className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold outline-none cursor-pointer ${
+                draft.status === 'completed'
+                  ? 'bg-[#E8F8EE] text-[#1B7A42]'
+                  : 'bg-[#FEF3C7] text-[#92400E]'
+              }`}
+            >
+              <option value="draft">Draft</option>
+              <option value="completed">Completed</option>
+            </select>
+          </div>
+        </div>
 
-          {draft.includeLetter && (
-            <div className="rounded-xl border border-[#D9D9D9] bg-[#FEF6EC] p-3.5 space-y-2.5 text-xs">
-              <div className="font-mono font-bold text-[#C93227]">OFFICIAL LETTERHEAD (YAML FRONTMATTER)</div>
+        {/* Giant Borderless Wrapping Title (Original Nome Web + Notion Minimalism) */}
+        <div className="space-y-1.5">
+          <textarea
+            ref={titleRef}
+            rows={1}
+            aria-label="Memo Title"
+            value={draft.title}
+            onChange={(e) => setDraft((prev) => ({ ...prev, title: e.target.value.replace(/\r?\n/g, ' ') }))}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                bodyRef.current?.focus();
+              }
+            }}
+            onBlur={() => void persist(draft)}
+            placeholder="Untitled Note..."
+            className="nome-borderless-input w-full overflow-hidden resize-none text-3xl sm:text-[40px] font-black tracking-tight text-black bg-transparent border-none outline-none placeholder:text-black/25 caret-[#FF5347] leading-[1.15]"
+          />
+          {!draft.id && !draft.bodyMarkdown && (
+            <p className="text-xs text-black/40">
+              Press Enter to start writing below, or click Dictate into Memo.
+            </p>
+          )}
+        </div>
+
+        {/* Progressive Disclosure 1: Original Nome Web Inline Hairline Properties */}
+        {showProperties && (
+          <div className="nome-scale-enter border-y border-[#E5E4DF] py-5 grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-4">
+            <label className="space-y-1">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-black/45">
+                <Calendar size={11} /> Date
+              </span>
+              <input
+                value={draft.meetingDate}
+                onChange={(e) => setDraft((prev) => ({ ...prev, meetingDate: e.target.value }))}
+                onBlur={() => void persist(draft)}
+                placeholder="YYYY-MM-DD"
+                className="w-full border-b border-[#D9D9D9] bg-transparent py-1.5 font-mono text-sm text-black focus:border-black outline-none transition-colors"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="block text-[11px] font-bold uppercase tracking-wider text-black/45">Start Time</span>
+              <input
+                value={draft.meetingTime}
+                onChange={(e) => setDraft((prev) => ({ ...prev, meetingTime: e.target.value }))}
+                onBlur={() => void persist(draft)}
+                placeholder="09:00"
+                className="w-full border-b border-[#D9D9D9] bg-transparent py-1.5 font-mono text-sm text-black focus:border-black outline-none transition-colors"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="block text-[11px] font-bold uppercase tracking-wider text-black/45">Location / Link</span>
+              <input
+                value={draft.location}
+                onChange={(e) => setDraft((prev) => ({ ...prev, location: e.target.value }))}
+                onBlur={() => void persist(draft)}
+                placeholder="Studio, boardroom, or video call..."
+                className="w-full border-b border-[#D9D9D9] bg-transparent py-1.5 text-sm text-black focus:border-black outline-none transition-colors"
+              />
+            </label>
+            <label className="space-y-1">
+              <span className="block text-[11px] font-bold uppercase tracking-wider text-black/45">Host / Chair</span>
+              <input
+                value={draft.leaderName}
+                onChange={(e) => setDraft((prev) => ({ ...prev, leaderName: e.target.value }))}
+                onBlur={() => void persist(draft)}
+                placeholder="Facilitator name..."
+                className="w-full border-b border-[#D9D9D9] bg-transparent py-1.5 text-sm text-black focus:border-black outline-none transition-colors"
+              />
+            </label>
+          </div>
+        )}
+
+        {/* Progressive Disclosure 2: Official Letterhead Inline Fields */}
+        {draft.includeLetter && (
+          <div className="nome-scale-enter rounded-2xl border border-[#E6C7A8] bg-[#FEF6EC]/80 p-5 space-y-4">
+            <div className="font-mono text-[11px] font-bold uppercase tracking-wider text-[#C93227]">
+              Official Letterhead Details
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-xs">
               <input
                 aria-label="Document Number"
                 value={draft.letter?.documentNumber ?? ''}
                 onChange={(e) => updateLetter({ documentNumber: e.target.value })}
                 onBlur={() => void persist(draft)}
                 placeholder="Document No. (e.g. 014/QA-OPS/2026)"
-                className="w-full min-h-[36px] rounded-lg border border-[#8A8A87] bg-white px-2.5 font-mono text-black"
-              />
-              <input
-                aria-label="Letter Subject"
-                value={draft.letter?.subject ?? ''}
-                onChange={(e) => updateLetter({ subject: e.target.value })}
-                onBlur={() => void persist(draft)}
-                placeholder="Subject"
-                className="w-full min-h-[36px] rounded-lg border border-[#8A8A87] bg-white px-2.5 text-black"
+                className="w-full border-b border-[#D9C4AE] bg-transparent py-1.5 font-mono text-black focus:border-black outline-none"
               />
               <input
                 aria-label="Letter Date YYYY-MM-DD"
@@ -551,7 +601,15 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
                 onChange={(e) => updateLetter({ letterDate: e.target.value })}
                 onBlur={() => void persist(draft)}
                 placeholder="Letter Date (YYYY-MM-DD)"
-                className="w-full min-h-[36px] rounded-lg border border-[#8A8A87] bg-white px-2.5 font-mono text-black"
+                className="w-full border-b border-[#D9C4AE] bg-transparent py-1.5 font-mono text-black focus:border-black outline-none"
+              />
+              <input
+                aria-label="Letter Subject"
+                value={draft.letter?.subject ?? ''}
+                onChange={(e) => updateLetter({ subject: e.target.value })}
+                onBlur={() => void persist(draft)}
+                placeholder="Subject"
+                className="w-full border-b border-[#D9C4AE] bg-transparent py-1.5 text-black focus:border-black outline-none"
               />
               <input
                 aria-label="Recipient"
@@ -559,7 +617,7 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
                 onChange={(e) => updateLetter({ recipient: e.target.value })}
                 onBlur={() => void persist(draft)}
                 placeholder="Recipient"
-                className="w-full min-h-[36px] rounded-lg border border-[#8A8A87] bg-white px-2.5 text-black"
+                className="w-full border-b border-[#D9C4AE] bg-transparent py-1.5 text-black focus:border-black outline-none"
               />
               <input
                 aria-label="Signatory Name"
@@ -567,7 +625,7 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
                 onChange={(e) => updateLetter({ signatoryName: e.target.value })}
                 onBlur={() => void persist(draft)}
                 placeholder="Signatory Name"
-                className="w-full min-h-[36px] rounded-lg border border-[#8A8A87] bg-white px-2.5 text-black"
+                className="w-full border-b border-[#D9C4AE] bg-transparent py-1.5 text-black focus:border-black outline-none"
               />
               <input
                 aria-label="Signatory Title"
@@ -575,32 +633,110 @@ export const MemoEditorView: React.FC<MemoEditorViewProps> = ({
                 onChange={(e) => updateLetter({ signatoryTitle: e.target.value })}
                 onBlur={() => void persist(draft)}
                 placeholder="Signatory Title"
-                className="w-full min-h-[36px] rounded-lg border border-[#8A8A87] bg-white px-2.5 text-black"
+                className="w-full border-b border-[#D9C4AE] bg-transparent py-1.5 text-black focus:border-black outline-none"
               />
             </div>
-          )}
+          </div>
+        )}
 
-          <button
-            type="button"
-            onClick={() => void handleExport('html')}
-            disabled={!draft.id && !draft.title.trim() && !draft.bodyMarkdown.trim()}
-            className="nome-btn-dark w-full inline-flex items-center justify-center gap-2 text-xs cursor-pointer disabled:opacity-50"
-          >
-            <FileCode2 size={14} />
-            Export Printable HTML / Letterhead
-          </button>
+        {/* Distraction-Free Borderless Notion Writing Canvas */}
+        <div className="border-t border-[#E5E4DF] pt-5">
+          <textarea
+            ref={bodyRef}
+            aria-label="Memo Markdown Body"
+            value={draft.bodyMarkdown}
+            onChange={(e) => setDraft((prev) => ({ ...prev, bodyMarkdown: e.target.value }))}
+            onBlur={() => void persist(draft)}
+            rows={12}
+            placeholder="Start writing in Markdown, or click Dictate into Memo to speak your notes naturally..."
+            className="nome-borderless-input w-full min-h-[280px] bg-transparent border-none outline-none text-[15px] leading-[1.8] text-black placeholder:text-black/35 caret-[#FF5347] resize-y"
+          />
+        </div>
 
-          {draft.id && (
-            <button
-              type="button"
-              onClick={() => onRequestDelete(draft)}
-              className="nome-btn-danger w-full inline-flex items-center justify-center gap-2 text-xs cursor-pointer"
-            >
-              <Trash2 size={14} />
-              Delete Local Memo (.md)
-            </button>
-          )}
-        </aside>
+        {/* Progressive Disclosure 3: Minimalist Notion-Style Inline Action Items */}
+        {showActionItems && (
+          <div className="nome-scale-enter border-t border-[#E5E4DF] pt-5 space-y-3">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-black/50">Action Items &amp; Owners</h3>
+
+            {draft.actionItems.length > 0 && (
+              <ul className="space-y-1.5">
+                {draft.actionItems.map((item) => (
+                  <li
+                    key={item.id}
+                    className="group flex items-center justify-between gap-3 rounded-xl px-2.5 py-2 hover:bg-white/80 transition-colors text-sm"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void toggleActionItem(item.id)}
+                      className="flex items-center gap-2.5 text-left flex-1 cursor-pointer"
+                    >
+                      {item.done ? (
+                        <CheckSquare size={16} className="text-[#1B7A42] shrink-0 transition-transform scale-105" />
+                      ) : (
+                        <Square size={16} className="text-[#8A8A87] shrink-0" />
+                      )}
+                      <span
+                        className={`transition-colors ${
+                          item.done ? 'line-through text-[#737373]' : 'text-black font-medium'
+                        }`}
+                      >
+                        {item.task}
+                      </span>
+                    </button>
+                    <span className="font-mono text-xs text-[#737373] shrink-0">
+                      {item.owner} {item.dueDate ? `• ${item.dueDate}` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void removeActionItem(item.id)}
+                      aria-label={`Remove task ${item.task}`}
+                      className="text-[#C93227] opacity-70 group-hover:opacity-100 hover:underline text-xs font-semibold cursor-pointer"
+                    >
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 pt-1">
+              <input
+                aria-label="New action item task"
+                value={newTask}
+                onChange={(e) => setNewTask(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    void addActionItem();
+                  }
+                }}
+                placeholder="Add a follow-up to-do..."
+                className="sm:col-span-6 border-b border-[#D9D9D9] bg-transparent py-2 text-xs text-black focus:border-black outline-none"
+              />
+              <input
+                aria-label="Action item owner"
+                value={newOwner}
+                onChange={(e) => setNewOwner(e.target.value)}
+                placeholder="Owner"
+                className="sm:col-span-2 border-b border-[#D9D9D9] bg-transparent py-2 text-xs text-black focus:border-black outline-none"
+              />
+              <input
+                aria-label="Action item due date"
+                value={newDue}
+                onChange={(e) => setNewDue(e.target.value)}
+                placeholder="YYYY-MM-DD"
+                className="sm:col-span-2 border-b border-[#D9D9D9] bg-transparent py-2 text-xs font-mono text-black focus:border-black outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => void addActionItem()}
+                className="sm:col-span-2 inline-flex items-center justify-center gap-1 rounded-full bg-black text-white text-xs font-bold min-h-[34px] hover:bg-[#262625] active:scale-95 transition-transform cursor-pointer"
+              >
+                <Plus size={13} /> Add
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

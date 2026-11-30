@@ -378,8 +378,8 @@ export const App: React.FC = () => {
     externalTriggerRef.current = false;
     setElapsedSec(0);
     setHudState('Ready');
-    setHudMessage('Dictation cancelled');
-    window.setTimeout(() => setHudMessage('Ready to dictate'), 1800);
+    setHudMessage('Ready to dictate');
+    showToast('Dictation cancelled.');
   };
 
   const finishDictation = async (overrideText?: string, overridePcm16Base64?: string, partial = false) => {
@@ -688,50 +688,47 @@ export const App: React.FC = () => {
           </nav>
         </div>
 
-        {/* Bottom Local Ownership Status Card */}
-        <div className="nome-card p-3.5 space-y-1.5">
-          <span className="inline-block rounded-full bg-[#E8F8EE] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[#1B7A42]">
-            100% Local &bull; Free
-          </span>
-          <div className="truncate font-mono text-[11px] text-[#666666]" title={settings.workspaceRoot}>
-            {settings.workspaceRoot}
-          </div>
-          <div className="text-[11px] text-[#666666]">
-            Engine: <strong className="text-black capitalize">{settings.provider.replace('_', ' ')}</strong>
-          </div>
+        {/* Minimalist Bottom Action */}
+        <div>
+          <button
+            type="button"
+            onClick={() => void handleCreateMemo(workspaces[0]?.slug ?? 'weekly-team-sync')}
+            className="nome-btn-dark w-full inline-flex items-center justify-center gap-2 text-xs cursor-pointer"
+          >
+            <Plus size={14} /> New Note
+          </button>
         </div>
       </aside>
 
       {/* Main Fluid Content Area */}
-      <main className="flex-1 min-w-0 overflow-y-auto p-7 space-y-6">
-        {/* Top Live Recording HUD Strip */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <RecordingHud
-            state={hudState}
-            message={hudMessage}
-            elapsedSec={elapsedSec}
-            rmsLevel={rmsLevel}
-            shortcutLabel={settings.pushToTalkShortcut}
-            onStop={() => void finishDictation()}
-            onCancel={cancelDictation}
-            onSwitchLocal={() =>
-              void nomeApi.updateSettings({ provider: 'local' }).then(() => {
-                setHudState('Ready');
-                setHudMessage('Switched to Local Engine');
-                void refreshData();
-              })
-            }
-          />
-          <div className="font-mono text-xs text-[#666666]">
-            Zero Account &bull; MIT License &bull; v{buildInfo.version}
-          </div>
-        </div>
+      <main className="flex-1 min-w-0 overflow-y-auto px-8 py-7 space-y-6">
+        {/* Active-Only Floating Recording HUD (Hidden when idle to keep interface serene) */}
+        <RecordingHud
+          state={hudState}
+          message={hudMessage}
+          elapsedSec={elapsedSec}
+          rmsLevel={rmsLevel}
+          shortcutLabel={settings.pushToTalkShortcut}
+          onStop={() => void finishDictation()}
+          onCancel={cancelDictation}
+          onDismiss={() => {
+            setHudState('Ready');
+            setHudMessage('Ready to dictate');
+          }}
+          onSwitchLocal={() =>
+            void nomeApi.updateSettings({ provider: 'local' }).then(() => {
+              setHudState('Ready');
+              setHudMessage('Ready to dictate');
+              void refreshData();
+            })
+          }
+        />
 
         {toast && (
           <div
             role="status"
             aria-live="polite"
-            className="rounded-xl border border-[#1B7A42] bg-[#E8F8EE] px-4 py-2.5 text-xs font-semibold text-[#1B7A42]"
+            className="nome-scale-enter rounded-xl border border-[#1B7A42] bg-[#E8F8EE] px-4 py-2.5 text-xs font-semibold text-[#1B7A42]"
           >
             {toast}
           </div>
@@ -752,33 +749,24 @@ export const App: React.FC = () => {
 
         {/* Active View Switcher */}
         {nav === 'home' && (
-          <div className="space-y-7">
-            {/* Hero Dictation Card matching Figma 12:21 */}
-            <section className="nome-card-active p-6 flex flex-wrap items-center justify-between gap-6">
-              <div className="space-y-3 flex-1 min-w-[280px]">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-full bg-[#E8F8EE] px-3 py-1 font-mono text-xs font-semibold text-[#1B7A42]">
-                    Ready to Dictate
-                  </span>
-                  <span className="rounded-full bg-[#E5F7FF] px-3 py-1 font-mono text-xs font-semibold text-[#0072B2]">
-                    {settings.language.toUpperCase()} &bull; {settings.mode === 'clean' ? 'Clean' : 'Verbatim'}
-                  </span>
-                </div>
-                <h1 className="text-3xl font-black tracking-tight text-black">
+          <div className="space-y-8 nome-view-enter">
+            {/* Editorial Split Hero Card with 0%-Saturation Monochrome Studio Photography */}
+            <section className="group nome-card-active overflow-hidden grid grid-cols-1 lg:grid-cols-12">
+              <div className="lg:col-span-7 p-7 flex flex-col justify-center space-y-4">
+                <h1 className="text-3xl sm:text-[34px] font-black tracking-tight text-black leading-[1.12]">
                   Hold {settings.pushToTalkShortcut} to Dictate into Any App.
                 </h1>
-                <p className="text-sm text-[#666666] max-w-2xl">
-                  Text is revalidated before insertion and can be saved directly as a local Markdown Memo on your
-                  computer.
+                <p className="text-sm leading-relaxed text-[#666666] max-w-xl">
+                  Speak naturally to write across your Mac, or turn any thought straight into a local Markdown note.
                 </p>
 
-                {/* Quick Local Dictation Input for immediate keyless testing */}
+                {/* Quick Local Dictation Input */}
                 <div className="pt-1 flex flex-wrap items-center gap-2">
                   <input
                     aria-label="Practice or local dictation input"
                     value={quickDraftText}
                     onChange={(e) => setQuickDraftText(e.target.value)}
-                    className="flex-1 min-w-[260px] min-h-[42px] rounded-full border border-[#8A8A87] bg-[#F8F7F3] px-4 text-xs text-black"
+                    className="flex-1 min-w-[240px] min-h-[42px] rounded-full border border-[#8A8A87] bg-[#F8F7F3] px-4 text-xs text-black focus:border-black outline-none transition-colors"
                   />
                 </div>
 
@@ -803,24 +791,31 @@ export const App: React.FC = () => {
                     onClick={() => void window.nomeDesktop?.openFolder(settings.workspaceRoot)}
                     className="nome-btn-secondary inline-flex items-center gap-2 text-sm cursor-pointer"
                   >
-                    <FolderOpen size={15} /> Open Local Folder
+                    <FolderOpen size={15} /> Open Folder
                   </button>
                 </div>
               </div>
 
-              <img
-                src="brand/mascots/recording_bot.svg"
-                alt="Nome Recording Bot mascot"
-                className="h-28 w-28 shrink-0"
-              />
+              <div className="lg:col-span-5 relative min-h-[220px] lg:min-h-[280px] border-t lg:border-t-0 lg:border-l border-[#E5E4DF] bg-[#EAE9E4] overflow-hidden">
+                <img
+                  src="brand/media/hero-desk-bw.jpg"
+                  alt="Minimalist monochrome voice studio and notebook desk"
+                  className="h-full w-full object-cover nome-bw-photo nome-bw-photo-zoom"
+                />
+                <img
+                  src="brand/mascots/recording_bot.svg"
+                  alt="Nome Recording Bot mascot"
+                  className="absolute right-4 bottom-4 h-16 w-16 drop-shadow-sm nome-float-slow"
+                />
+              </div>
             </section>
 
-            {/* Your Local Workspaces (4 Markdown Folders) */}
+            {/* Workspaces */}
             <section className="space-y-3">
               <h2 className="text-xl font-black tracking-tight text-black">
-                Your Local Workspaces ({workspaces.length} Markdown Folders)
+                Workspaces
               </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 nome-stagger">
                 {workspaces.slice(0, 4).map((ws) => (
                   <button
                     key={ws.slug}
@@ -831,13 +826,17 @@ export const App: React.FC = () => {
                       setNav('workspaces');
                     }}
                     style={{ backgroundColor: ws.bgHex }}
-                    className="text-left rounded-3xl border border-[#D9D9D9] p-5 hover:border-black transition-colors cursor-pointer"
+                    className="group nome-card-interactive text-left rounded-3xl border border-[#D9D9D9] p-5 hover:border-black cursor-pointer"
                   >
-                    <img src={ws.mascotFile} alt={`${ws.name} mascot`} className="h-12 w-auto mb-3 object-contain" />
+                    <img
+                      src={ws.mascotFile}
+                      alt={`${ws.name} mascot`}
+                      className="h-12 w-auto mb-3 object-contain transition-transform duration-300 group-hover:-translate-y-1 group-hover:-rotate-2"
+                    />
                     <div className="text-base font-extrabold text-black">{ws.name}</div>
                     <div className="text-xs text-[#666666] mt-0.5 line-clamp-1">{ws.description}</div>
                     <div className="mt-3 font-mono text-xs text-[#666666]">
-                      {ws.memoCount} {ws.memoCount === 1 ? 'Memo' : 'Memos'} &bull; local .md
+                      {ws.memoCount} {ws.memoCount === 1 ? 'Memo' : 'Memos'}
                     </div>
                   </button>
                 ))}
@@ -846,45 +845,47 @@ export const App: React.FC = () => {
 
             {/* Recent Memos */}
             <section className="space-y-3">
-              <h2 className="text-xl font-black tracking-tight text-black">Recent Memos (Saved Locally)</h2>
-              {memos.slice(0, 3).map((memo) => (
-                <article
-                  key={memo.id}
-                  className="nome-card px-5 py-4 flex flex-wrap items-center justify-between gap-4"
-                >
-                  <div className="space-y-1 min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-[#666666]">{memo.id}</span>
-                      <span className="font-mono text-xs text-[#737373]">
-                        &bull; {memo.meetingDate || memo.updatedAt.slice(0, 10)}
-                      </span>
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
-                          memo.status === 'completed'
-                            ? 'bg-[#E8F8EE] text-[#1B7A42]'
-                            : 'bg-[#FEF3C7] text-[#92400E]'
-                        }`}
-                      >
-                        {memo.status === 'completed' ? 'Completed' : 'Draft'}
-                      </span>
-                    </div>
-                    <h3 className="text-lg font-extrabold text-black truncate">{memo.title}</h3>
-                    <p className="text-xs text-[#666666] truncate">
-                      Host: {memo.leaderName || 'You'} &bull; {memo.location || memo.workspace} &bull; {memo.id}.md
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveMemo(memo);
-                      setNav('workspaces');
-                    }}
-                    className="nome-btn-secondary text-xs shrink-0 cursor-pointer"
+              <h2 className="text-xl font-black tracking-tight text-black">Recent Memos</h2>
+              <div className="space-y-3 nome-stagger">
+                {memos.slice(0, 3).map((memo) => (
+                  <article
+                    key={memo.id}
+                    className="nome-card nome-card-interactive px-5 py-4 flex flex-wrap items-center justify-between gap-4 hover:border-black"
                   >
-                    Open Memo
-                  </button>
-                </article>
-              ))}
+                    <div className="space-y-1 min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-[#666666]">{memo.id}</span>
+                        <span className="font-mono text-xs text-[#737373]">
+                          &bull; {memo.meetingDate || memo.updatedAt.slice(0, 10)}
+                        </span>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 font-mono text-[11px] font-semibold ${
+                            memo.status === 'completed'
+                              ? 'bg-[#E8F8EE] text-[#1B7A42]'
+                              : 'bg-[#FEF3C7] text-[#92400E]'
+                          }`}
+                        >
+                          {memo.status === 'completed' ? 'Completed' : 'Draft'}
+                        </span>
+                      </div>
+                      <h3 className="text-lg font-extrabold text-black truncate">{memo.title}</h3>
+                      <p className="text-xs text-[#666666] truncate">
+                        Host: {memo.leaderName || 'You'} &bull; {memo.location || memo.workspace}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveMemo(memo);
+                        setNav('workspaces');
+                      }}
+                      className="nome-btn-secondary text-xs shrink-0 cursor-pointer"
+                    >
+                      Open Memo
+                    </button>
+                  </article>
+                ))}
+              </div>
             </section>
           </div>
         )}

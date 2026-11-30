@@ -37,7 +37,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
       aria-labelledby="confirm-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
     >
-      <div className="nome-card-active w-full max-w-md p-6 space-y-5">
+      <div className="nome-card-active nome-scale-enter w-full max-w-md p-6 space-y-5">
         <div className="space-y-2">
           <h2 id="confirm-modal-title" className="text-xl font-black text-black">
             {title}

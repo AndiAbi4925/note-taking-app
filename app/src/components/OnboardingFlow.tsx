@@ -112,20 +112,28 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
 
   return (
     <div className="min-h-screen bg-[#F8F7F3] flex items-center justify-center p-6">
-      <div className="nome-card-active w-full max-w-2xl p-8 space-y-6">
+      <div className="nome-card-active nome-scale-enter w-full max-w-2xl p-8 space-y-6">
         <div className="flex items-center justify-between gap-4">
           <img
             src={NOME_BRAND.logoPath}
             alt="Nome. official logo"
             className="h-10 w-auto object-contain"
           />
-          <span className="rounded-full bg-[#E8F8EE] px-3 py-1 font-mono text-xs font-semibold text-[#1B7A42]">
-            Step {step} of 3 &bull; Zero Account &bull; Free (MIT)
+          <span className="rounded-full bg-[#F4F4F3] px-3 py-1 font-mono text-xs font-semibold text-[#666666]">
+            Step {step} of 3
           </span>
         </div>
 
         {step === 1 && (
-          <div className="space-y-5">
+          <div className="space-y-5 nome-view-enter">
+            <div className="group relative h-40 w-full overflow-hidden rounded-2xl border border-[#E5E4DF] bg-[#EAE9E4]">
+              <img
+                src="brand/media/voice-acoustics-bw.jpg"
+                alt="Nome studio microphone monochrome photography"
+                className="h-full w-full object-cover nome-bw-photo nome-bw-photo-zoom"
+              />
+            </div>
+
             <div className="flex items-start justify-between gap-6">
               <div className="space-y-2">
                 <h1 className="text-3xl font-black tracking-tight text-black">
@@ -133,13 +141,13 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
                 </h1>
                 <p className="text-sm leading-relaxed text-[#666666]">
                   All your Memos, Workspaces, Personal Dictionary, and History stay directly in your local
-                  computer folder as standard Markdown (.md) files. No account or subscription is ever required.
+                  computer folder as standard Markdown (.md) files.
                 </p>
               </div>
               <img
                 src="brand/mascots/recording_bot.svg"
                 alt="Nome Recording Bot mascot"
-                className="h-20 w-20 shrink-0"
+                className="h-16 w-16 shrink-0 nome-float-slow"
               />
             </div>
 
@@ -181,7 +189,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         )}
 
         {step === 2 && (
-          <div className="space-y-5">
+          <div className="space-y-5 nome-view-enter">
             <div className="space-y-2">
               <h2 className="text-2xl font-black tracking-tight text-black">
                 Microphone &amp; Input Level Check
@@ -317,7 +325,7 @@ export const OnboardingFlow: React.FC<OnboardingFlowProps> = ({
         )}
 
         {step === 3 && (
-          <div className="space-y-5">
+          <div className="space-y-5 nome-view-enter">
             <div className="space-y-2">
               <h2 className="text-2xl font-black tracking-tight text-black">
                 Accessibility &amp; Local Dictation Practice

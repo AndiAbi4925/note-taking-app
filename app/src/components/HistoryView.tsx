@@ -92,14 +92,23 @@ export const HistoryView: React.FC<HistoryViewProps> = ({
       </div>
 
       {items.length === 0 ? (
-        <div className="nome-card p-10 text-center space-y-2">
-          <div className="text-base font-extrabold text-black">No Dictation History Yet</div>
-          <p className="text-sm text-[#666666]">
-            Use Quick Dictate on Home or hold your global shortcut to start your first dictation.
-          </p>
+        <div className="nome-card overflow-hidden text-center nome-scale-enter">
+          <div className="h-36 w-full overflow-hidden border-b border-[#E5E4DF]">
+            <img
+              src="brand/media/voice-acoustics-bw.jpg"
+              alt="Minimalist monochrome studio microphone"
+              className="h-full w-full object-cover nome-bw-photo"
+            />
+          </div>
+          <div className="p-8 space-y-2">
+            <div className="text-base font-extrabold text-black">No Dictation History Yet</div>
+            <p className="text-sm text-[#666666]">
+              Use Quick Dictate on Home or hold your global shortcut to start your first dictation.
+            </p>
+          </div>
         </div>
       ) : (
-        <div className="space-y-5">
+        <div className="space-y-5 nome-stagger">
           {[...grouped.entries()].map(([groupLabel, rows]) => (
             <section key={groupLabel} className="space-y-2.5">
               <h2 className="font-mono text-xs font-bold uppercase tracking-wider text-[#666666]">

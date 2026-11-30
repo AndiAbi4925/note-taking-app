@@ -213,24 +213,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 nome-view-enter">
       <div>
         <h1 className="text-2xl font-black tracking-tight text-black">
-          Speech Engine, Shortcuts &amp; Local Privacy Settings
+          Settings
         </h1>
         <p className="text-sm text-[#666666]">
-          Nome. Desktop is MIT open-source, free ($0), and requires zero account. Configure your speech engine,
-          shortcuts, and local folder below.
+          Configure your speech engine, shortcuts, microphone, and local storage folder.
         </p>
       </div>
 
       {/* Pluggable Speech Engines */}
       <section className="nome-card p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-base font-extrabold text-black">Pluggable Speech Engines (Zero Account &amp; Free)</h2>
-          <span className="rounded-full bg-[#E8F8EE] px-3 py-1 font-mono text-xs font-semibold text-[#1B7A42]">
-            App Cost: $0 Forever
-          </span>
+          <h2 className="text-base font-extrabold text-black">Speech Engines</h2>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -591,21 +587,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="inline-flex items-center gap-2 text-base font-extrabold text-black">
             <ShieldCheck size={18} className="text-[#1B7A42]" />
-            Verified Privacy, Scoped Data Controls &amp; Diagnostics
+            Privacy, Data &amp; Diagnostics
           </h2>
-          <span className="font-mono text-xs text-[#666666]">
-            v{buildVersion} &bull; Schema v{schemaVersion} &bull; {platform}/{arch}
+          <span className="font-mono text-xs text-[#737373]">
+            Build v{buildVersion} &bull; Schema v{schemaVersion} &bull; {platform}/{arch}
           </span>
         </div>
-
-        <p className="font-mono text-xs text-[#1B7A42]">
-          0 audio files on disk &bull; 0 remote telemetry &bull; 0 transcript content in diagnostics
-        </p>
 
         {/* Local Profiles without Account (U28) */}
         <div className="rounded-xl border border-[#D9D9D9] bg-[#F8F7F3] p-4 space-y-2.5">
           <div className="text-xs font-bold text-black">
-            Local Profiles (Zero Account &bull; Strict Data Isolation)
+            Local Profiles
           </div>
           <div className="flex flex-wrap gap-2">
             {profiles.map((prof) => {
